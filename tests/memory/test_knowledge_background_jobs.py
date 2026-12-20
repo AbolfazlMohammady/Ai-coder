@@ -14,7 +14,7 @@ from app.jobs.models import BackgroundJob, OutboxMessage
 from app.jobs.registry import PermanentJobError
 from app.knowledge import tasks
 from app.knowledge.jobs import enqueue_file_ingestion, enqueue_text_ingestion
-from app.knowledge.models import KnowledgeChunk, KnowledgeSource
+from app.knowledge.models import KnowledgeChunk, KnowledgeSource, MemoryRecord
 from app.knowledge.service import delete_source
 from app.knowledge.types import MemoryScope, ScopeRef
 
@@ -23,7 +23,7 @@ from app.knowledge.types import MemoryScope, ScopeRef
 async def db_factory(monkeypatch):
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     for table in (
-        KnowledgeSource.__table__, KnowledgeChunk.__table__,
+        KnowledgeSource.__table__, KnowledgeChunk.__table__, MemoryRecord.__table__,
         BackgroundJob.__table__, OutboxMessage.__table__,
     ):
         for column in table.columns:

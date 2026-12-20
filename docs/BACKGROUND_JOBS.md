@@ -47,7 +47,7 @@ Set `BACKGROUND_DISPATCHER_ENABLED=true` for API only when workers profile is en
 
 ## Migration
 
-Run `python -m alembic -c backend/alembic.ini upgrade head` after backing up an existing DB. Revision `0002_background_jobs_outbox` creates only the two A3-owned tables. Revision `0003_knowledge_ingestion_staging` adds the nullable transient `pending_text` column to Knowledge sources. Both revisions are additive; neither alters AgentRun or conversation data.
+Run `python -m alembic -c backend/alembic.ini upgrade head` after backing up an existing DB. Revision `0002_background_jobs_outbox` creates only the two A3-owned tables. Revision `0003_knowledge_ingestion_staging` adds nullable transient `pending_text` and `pending_content` columns to Knowledge sources. Both revisions are additive; neither alters AgentRun or conversation data.
 
 ## Verification
 

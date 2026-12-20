@@ -13,7 +13,7 @@ from app.db import Base
 from app.jobs.models import BackgroundJob, OutboxMessage
 from app.jobs.registry import PermanentJobError
 from app.knowledge import tasks
-from app.knowledge.jobs import enqueue_text_ingestion
+from app.knowledge.jobs import enqueue_file_ingestion, enqueue_text_ingestion
 from app.knowledge.models import KnowledgeChunk, KnowledgeSource
 from app.knowledge.service import delete_source
 from app.knowledge.types import MemoryScope, ScopeRef
@@ -97,6 +97,78 @@ async def test_duplicate_submission_reuses_source_and_job(db_factory, scope):
             )
     assert first_source.id == second_source.id
     assert first_job.id == second_job.id
+
+
+
+@pytest.mark.asyncio
+async def test_file_bytes_are_extracted_and_indexed_in_worker(db_factory, scope):
+    content = b"Knowledge extraction happens in the background worker. " * 20
+    digest = sha(content.decode("utf-8"))
+    async with db_factory() as session:
+        async with session.begin():
+            source, job = await enqueue_file_ingestion(
+                session, scope=scope, filename="guide.txt", media_type="text/plain",
+                content=content, sha256=digest, size_bytes=len(content),
+            )
+            payload = {
+                "source_id": str(source.id),
+                "scope_type": scope.scope.value,
+                "scope_id": scope.scope_id,
+            }
+            source_id, job_id = source.id, job.id
+
+    result = await tasks.process_knowledge_ingestion(payload, str(job_id))
+    async with db_factory() as session:
+        source = await session.get(KnowledgeSource, source_id)
+        chunks = list((await session.scalars(
+            select(KnowledgeChunk).where(KnowledgeChunk.source_id == source_id)
+        )).all())
+    assert result["status"] == "indexed"
+    assert source.pending_content is None
+    assert source.pending_text is None
+    assert source.source_metadata["extraction"]["warnings"] == []
+    assert chunks
+
+
+@pytest.mark.asyncio
+async def test_unsupported_file_persists_sanitized_failure(db_factory, scope):
+    content = b"not a supported binary format"
+    digest = hashlib.sha256(content).hexdigest()
+    async with db_factory() as session:
+        async with session.begin():
+            source, job = await enqueue_file_ingestion(
+                session, scope=scope, filename="payload.unknown", media_type="application/octet-stream",
+                content=content, sha256=digest, size_bytes=len(content),
+            )
+            source_id = source.id
+            payload = {
+                "source_id": str(source.id),
+                "scope_type": scope.scope.value,
+                "scope_id": scope.scope_id,
+            }
+
+    with pytest.raises(PermanentJobError):
+        await tasks.process_knowledge_ingestion(payload, str(job.id))
+    async with db_factory() as session:
+        source = await session.get(KnowledgeSource, source_id)
+    assert source.parser_status == "failed"
+    assert source.parser_error == "file_extraction_failed"
+    assert source.pending_content is None
+
+
+@pytest.mark.asyncio
+async def test_file_digest_mismatch_is_rejected_before_staging(db_factory, scope):
+    content = b"source bytes"
+    async with db_factory() as session:
+        async with session.begin():
+            with pytest.raises(ValueError, match="sha256"):
+                await enqueue_file_ingestion(
+                    session, scope=scope, filename="source.txt", media_type="text/plain",
+                    content=content, sha256="0" * 64, size_bytes=len(content),
+                )
+    async with db_factory() as session:
+        sources = list((await session.scalars(select(KnowledgeSource))).all())
+    assert sources == []
 
 
 @pytest.mark.asyncio

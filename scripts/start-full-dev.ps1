@@ -165,7 +165,7 @@ try {
 
     $failedChecks = @($checks.GetEnumerator() | Where-Object { -not $_.Value })
     if ($failedChecks.Count -gt 0) {
-        Write-Host "`nThe following readiness checks did not pass: $($failedChecks.Name -join ', ')" -ForegroundColor Red
+        Write-Host "`nThe following readiness checks did not pass: $($failedChecks.Key -join ', ')" -ForegroundColor Red
         Write-Host "`nRecent migration/API/worker logs:" -ForegroundColor Yellow
         & docker compose @composeFiles logs --tail=100 migrate api worker redis flower prometheus grafana
         throw "Full development startup did not pass every readiness check. Review the logs above; no database volume was deleted."

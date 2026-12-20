@@ -9,7 +9,7 @@
 ### Implemented in source
 - Existing local provider hardening retained: bounded concurrency, connect/read/overall deadlines, incremental SSE validation, typed protocol/timeout/unavailable errors and cancellation-safe semaphore release.
 - Added explicit `INFERENCE_MODE=mock|local`; default mode is a deterministic demo, visibly labelled as **not an AI model**.
-- Added registry selection for demo mock versus configured local runtime. Hosted inference is not selected as a backend.
+- Added registry selection for demo mock versus configured local runtime. Removed provider-factory caching so a stale cached mock/local instance cannot leak across test/configuration boundaries. Hosted inference is not selected as a backend.
 - Model endpoints report mode/readiness and distinguish demo from self-hosted inference.
 - Added config/mock selection tests under `tests/model/`.
 - Existing A2 provider suite and operator manifest under `tests/model/` and `tests/models/` were preserved.

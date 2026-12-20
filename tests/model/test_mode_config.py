@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import pytest
 from pydantic import ValidationError
 
@@ -38,9 +37,18 @@ async def test_mock_output_is_deterministic_and_labelled():
 
 @pytest.mark.parametrize(
     "url",
-    ["https://api.openai.com/v1", "https://api.anthropic.com/v1",
-     "https://generativelanguage.googleapis.com/v1", "https://openrouter.ai/api/v1"],
+    [
+        "https://api.openai.com/v1",
+        "https://api.anthropic.com/v1",
+        "https://generativelanguage.googleapis.com/v1",
+        "https://openrouter.ai/api/v1",
+    ],
 )
 def test_known_hosted_urls_are_rejected(url):
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, inference_mode="local", inference_backend="openai-compatible", llm_base_url=url)
+        Settings(
+            _env_file=None,
+            inference_mode="local",
+            inference_backend="openai-compatible",
+            llm_base_url=url,
+        )

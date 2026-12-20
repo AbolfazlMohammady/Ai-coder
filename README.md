@@ -9,10 +9,14 @@ A self-hostable AI workspace prototype: React + TypeScript frontend, FastAPI bac
 Requirements: Docker Engine/Desktop with the Compose plugin.
 
 ```bash
+# Windows PowerShell:
+Copy-Item .env.example .env
+
+# macOS / Linux:
 cp .env.example .env
 ```
 
-Edit `.env` and set `LLM_API_KEY` and `LLM_MODEL`. Then run:
+Edit `.env` and set `LLM_API_KEY` and `LLM_MODEL`. Change the local database password before using this beyond a throwaway development machine. Then run:
 
 ```bash
 docker compose up --build -d

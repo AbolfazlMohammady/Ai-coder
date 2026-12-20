@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 
 import pytest
@@ -12,20 +13,14 @@ from sqlalchemy.types import Uuid as GenericUUID
 from app.db import Base
 from app.knowledge.models import KnowledgeChunk, KnowledgeSource
 from app.knowledge.service import (
-    delete_chunk,
-    delete_source,
-    get_chunk,
-    get_source,
-    ingest_text,
-    lexical_search,
-    list_chunks,
-    list_sources,
+    delete_chunk, delete_source, get_chunk, get_source, ingest_text,
+    lexical_search, list_chunks, list_sources,
 )
 from app.knowledge.types import MemoryScope, ScopeRef
 
 
 class AsyncSessionFacade:
-    """Small async facade over a real SQLite Session for service contract tests."""
+    """Expose the async methods used by the service over an in-memory SQLite session."""
 
     def __init__(self, session: Session):
         self.session = session
@@ -55,8 +50,7 @@ class AsyncSessionFacade:
 @pytest.fixture
 def session():
     engine = create_engine("sqlite+pysqlite:///:memory:")
-    # Use SQLite-compatible types in this test database only. Production PostgreSQL
-    # model declarations remain unchanged.
+    # Swap only the per-test table column types; production models remain PostgreSQL-native.
     for table in (KnowledgeSource.__table__, KnowledgeChunk.__table__):
         for column in table.columns:
             if isinstance(column.type, UUID):
@@ -78,165 +72,160 @@ def digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-@pytest.mark.asyncio
-async def test_ingestion_is_idempotent_and_creates_provenance(session, scope):
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_ingestion_is_idempotent_and_creates_provenance(session, scope):
     body = "Django middleware handles request processing. " * 20
-    kwargs = dict(
-        scope=scope,
-        filename="guide.txt",
-        media_type="text/plain",
-        text=body,
-        sha256=digest(body),
-        size_bytes=len(body.encode()),
-        chunk_size=120,
-        overlap=20,
-    )
-    first = await ingest_text(session, **kwargs)
-    session.session.commit()
-    second = await ingest_text(session, **kwargs)
+
+    async def scenario():
+        kwargs = dict(
+            scope=scope, filename="guide.txt", media_type="text/plain",
+            text=body, sha256=digest(body), size_bytes=len(body.encode()),
+            chunk_size=120, overlap=20,
+        )
+        first = await ingest_text(session, **kwargs)
+        session.session.commit()
+        second = await ingest_text(session, **kwargs)
+        source = await get_source(session, scope=scope, source_id=first.id)
+        chunks = await list_chunks(session, scope=scope, source_id=first.id)
+        return first, second, source, chunks
+
+    first, second, source, chunks = run(scenario())
     assert first.id == second.id
-    source = await get_source(session, scope=scope, source_id=first.id)
-    chunks = await list_chunks(session, scope=scope, source_id=first.id)
-    assert source is not None
-    assert source.parser_status == "indexed"
+    assert source is not None and source.parser_status == "indexed"
     assert chunks
     assert all(body[item.start_offset:item.end_offset] == item.content for item in chunks)
 
 
-@pytest.mark.asyncio
-async def test_empty_ingestion_is_explicit_and_search_ignores_empty(session, scope):
-    source = await ingest_text(
-        session,
-        scope=scope,
-        filename="empty.txt",
-        media_type="text/plain",
-        text="",
-        sha256=digest(""),
-        size_bytes=0,
-    )
-    session.session.commit()
-    stored = await get_source(session, scope=scope, source_id=source.id)
-    assert stored is not None and stored.parser_status == "empty"
-    assert await lexical_search(session, scope=scope, query="anything") == []
-
-
-@pytest.mark.asyncio
-async def test_invalid_source_input_rejected_before_persistence(session, scope):
-    with pytest.raises(ValueError, match="sha256"):
-        await ingest_text(
-            session,
-            scope=scope,
-            filename="bad.txt",
-            media_type="text/plain",
-            text="hello",
-            sha256="bad",
-            size_bytes=5,
+def test_empty_ingestion_is_explicit_and_search_ignores_empty(session, scope):
+    async def scenario():
+        source = await ingest_text(
+            session, scope=scope, filename="empty.txt", media_type="text/plain",
+            text="", sha256=digest(""), size_bytes=0,
         )
-    assert await list_sources(session, scope=scope) == []
+        session.session.commit()
+        stored = await get_source(session, scope=scope, source_id=source.id)
+        hits = await lexical_search(session, scope=scope, query="anything")
+        return stored, hits
+
+    stored, hits = run(scenario())
+    assert stored is not None and stored.parser_status == "empty"
+    assert hits == []
 
 
-@pytest.mark.asyncio
-async def test_cross_scope_lookup_and_delete_are_not_found(session, scope):
+def test_invalid_source_input_rejected_before_persistence(session, scope):
+    async def scenario():
+        with pytest.raises(ValueError, match="sha256"):
+            await ingest_text(
+                session, scope=scope, filename="bad.txt", media_type="text/plain",
+                text="hello", sha256="bad", size_bytes=5,
+            )
+        return await list_sources(session, scope=scope)
+
+    assert run(scenario()) == []
+
+
+def test_cross_scope_lookup_and_delete_are_not_found(session, scope):
     other = ScopeRef(MemoryScope.PROJECT, "memory-project-b")
     text = "scope-protected content with unique marker"
-    source = await ingest_text(
-        session,
-        scope=scope,
-        filename="private.txt",
-        media_type="text/plain",
-        text=text,
-        sha256=digest(text),
-        size_bytes=len(text),
-    )
-    session.session.commit()
-    chunk = (await list_chunks(session, scope=scope, source_id=source.id))[0]
-    assert await get_source(session, scope=other, source_id=source.id) is None
-    assert await get_chunk(session, scope=other, chunk_id=chunk.id) is None
-    assert await delete_source(session, scope=other, source_id=source.id) is False
-    assert await delete_chunk(session, scope=other, chunk_id=chunk.id) is False
-    assert await get_source(session, scope=scope, source_id=source.id) is not None
+
+    async def scenario():
+        source = await ingest_text(
+            session, scope=scope, filename="private.txt", media_type="text/plain",
+            text=text, sha256=digest(text), size_bytes=len(text),
+        )
+        session.session.commit()
+        chunk = (await list_chunks(session, scope=scope, source_id=source.id))[0]
+        result = (
+            await get_source(session, scope=other, source_id=source.id),
+            await get_chunk(session, scope=other, chunk_id=chunk.id),
+            await delete_source(session, scope=other, source_id=source.id),
+            await delete_chunk(session, scope=other, chunk_id=chunk.id),
+            await get_source(session, scope=scope, source_id=source.id),
+        )
+        return result
+
+    foreign_source, foreign_chunk, source_deleted, chunk_deleted, original = run(scenario())
+    assert foreign_source is None and foreign_chunk is None
+    assert source_deleted is False and chunk_deleted is False
+    assert original is not None
 
 
-@pytest.mark.asyncio
-async def test_source_delete_removes_chunks_and_is_idempotent(session, scope):
+def test_source_delete_removes_chunks_and_is_idempotent(session, scope):
     body = "delete derived chunks " * 30
-    source = await ingest_text(
-        session,
-        scope=scope,
-        filename="delete.txt",
-        media_type="text/plain",
-        text=body,
-        sha256=digest(body),
-        size_bytes=len(body),
-        chunk_size=80,
-        overlap=10,
-    )
-    session.session.commit()
-    assert await delete_source(session, scope=scope, source_id=source.id) is True
-    session.session.commit()
-    assert await delete_source(session, scope=scope, source_id=source.id) is False
-    assert await get_source(session, scope=scope, source_id=source.id) is None
-    assert await list_chunks(session, scope=scope, source_id=source.id) == []
-    assert session.session.scalars(select(KnowledgeChunk)).all() == []
+
+    async def scenario():
+        source = await ingest_text(
+            session, scope=scope, filename="delete.txt", media_type="text/plain",
+            text=body, sha256=digest(body), size_bytes=len(body),
+            chunk_size=80, overlap=10,
+        )
+        session.session.commit()
+        first_delete = await delete_source(session, scope=scope, source_id=source.id)
+        session.session.commit()
+        second_delete = await delete_source(session, scope=scope, source_id=source.id)
+        stored = await get_source(session, scope=scope, source_id=source.id)
+        chunks = await list_chunks(session, scope=scope, source_id=source.id)
+        remaining = session.session.scalars(select(KnowledgeChunk)).all()
+        return first_delete, second_delete, stored, chunks, remaining
+
+    first_delete, second_delete, stored, chunks, remaining = run(scenario())
+    assert first_delete is True and second_delete is False
+    assert stored is None and chunks == [] and remaining == []
 
 
-@pytest.mark.asyncio
-async def test_lexical_search_is_scoped_bounded_and_has_offsets(session, scope):
+def test_lexical_search_is_scoped_bounded_and_has_offsets(session, scope):
     content = "Django middleware request lifecycle " * 12
     other = ScopeRef(MemoryScope.PROJECT, "unrelated-project")
-    source = await ingest_text(
-        session,
-        scope=scope,
-        filename="django.txt",
-        media_type="text/plain",
-        text=content,
-        sha256=digest(content),
-        size_bytes=len(content),
-    )
-    foreign = "Django middleware secret"
-    await ingest_text(
-        session,
-        scope=other,
-        filename="foreign.txt",
-        media_type="text/plain",
-        text=foreign,
-        sha256=digest(foreign),
-        size_bytes=len(foreign),
-    )
-    session.session.commit()
-    hits = await lexical_search(session, scope=scope, query="Django middleware", limit=2)
+
+    async def scenario():
+        source = await ingest_text(
+            session, scope=scope, filename="django.txt", media_type="text/plain",
+            text=content, sha256=digest(content), size_bytes=len(content),
+        )
+        foreign = "Django middleware secret"
+        await ingest_text(
+            session, scope=other, filename="foreign.txt", media_type="text/plain",
+            text=foreign, sha256=digest(foreign), size_bytes=len(foreign),
+        )
+        session.session.commit()
+        hits = await lexical_search(session, scope=scope, query="Django middleware", limit=2)
+        return source, hits
+
+    source, hits = run(scenario())
     assert hits and len(hits) <= 2
     assert all(hit["source_id"] == source.id for hit in hits)
     assert all(0 <= hit["score"] <= 1 for hit in hits)
-    assert all(
-        hit["start_offset"] >= 0 and hit["end_offset"] > hit["start_offset"]
-        for hit in hits
-    )
+    assert all(hit["start_offset"] >= 0 and hit["end_offset"] > hit["start_offset"] for hit in hits)
 
 
-@pytest.mark.asyncio
-async def test_chunk_delete_is_scoped(session, scope):
+def test_chunk_delete_is_scoped(session, scope):
     body = "chunk deletion content"
-    source = await ingest_text(
-        session,
-        scope=scope,
-        filename="chunk.txt",
-        media_type="text/plain",
-        text=body,
-        sha256=digest(body),
-        size_bytes=len(body),
-    )
-    session.session.commit()
-    chunk = (await list_chunks(session, scope=scope, source_id=source.id))[0]
-    assert await delete_chunk(session, scope=scope, chunk_id=chunk.id) is True
-    session.session.commit()
-    assert await get_chunk(session, scope=scope, chunk_id=chunk.id) is None
-    assert await list_sources(session, scope=scope, limit=1, offset=0)
+
+    async def scenario():
+        source = await ingest_text(
+            session, scope=scope, filename="chunk.txt", media_type="text/plain",
+            text=body, sha256=digest(body), size_bytes=len(body),
+        )
+        session.session.commit()
+        chunk = (await list_chunks(session, scope=scope, source_id=source.id))[0]
+        deleted = await delete_chunk(session, scope=scope, chunk_id=chunk.id)
+        session.session.commit()
+        missing = await get_chunk(session, scope=scope, chunk_id=chunk.id)
+        sources = await list_sources(session, scope=scope, limit=1, offset=0)
+        return deleted, missing, sources
+
+    deleted, missing, sources = run(scenario())
+    assert deleted is True and missing is None and sources
 
 
-@pytest.mark.asyncio
-async def test_pagination_and_query_validation(session, scope):
-    with pytest.raises(ValueError):
-        await list_sources(session, scope=scope, limit=101)
-    with pytest.raises(ValueError):
-        await lexical_search(session, scope=scope, query="  ")
+def test_pagination_and_query_validation(session, scope):
+    async def scenario():
+        with pytest.raises(ValueError):
+            await list_sources(session, scope=scope, limit=101)
+        with pytest.raises(ValueError):
+            await lexical_search(session, scope=scope, query="  ")
+
+    run(scenario())

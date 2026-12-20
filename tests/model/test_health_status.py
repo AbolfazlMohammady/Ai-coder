@@ -140,3 +140,36 @@ def test_metric_backend_labels_are_canonical_and_bounded():
     assert normalize_backend("LLAMA_CPP") == "llama.cpp"
     assert normalize_backend(" deterministic-mock ") == "mock"
     assert normalize_backend("custom-user-backend") == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_model_status_routes_expose_loaded_identity_without_runtime_url(monkeypatch):
+    from app.providers.base import ProviderHealth
+    from app.routers import models
+
+    class FakeProvider:
+        async def health_status(self):
+            return ProviderHealth(
+                mode="local",
+                backend="llama.cpp",
+                provider_available=True,
+                inference_service_available=True,
+                model_loaded=True,
+                configured_model="model-a",
+                actual_model="model-a",
+                available_models=["model-a"],
+            )
+
+    monkeypatch.setattr(models, "get_chat_provider", lambda: FakeProvider())
+
+    active = await models.active_model()
+    ready = await models.model_readiness()
+
+    assert active["ready"] is True
+    assert active["model_loaded"] is True
+    assert active["actual_model"] == "model-a"
+    assert active["deployment"] == "self-hosted"
+    assert "base_url" not in active
+    assert ready["inference_service_available"] is True
+    assert ready["configured_model"] == "model-a"
+    assert ready["actual_model"] == "model-a"

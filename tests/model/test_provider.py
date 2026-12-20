@@ -97,6 +97,22 @@ async def test_incomplete_stream_is_a_protocol_error(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_upstream_disconnect_is_normalized_and_does_not_leak_transport_details(monkeypatch):
+    async def handler(request):
+        raise httpx.RemoteProtocolError("private socket detail", request=request)
+
+    provider = make_provider(monkeypatch, handler)
+    with pytest.raises(ProviderUnavailableError) as error:
+        _ = [part async for part in provider.stream([{"role": "user", "content": "hi"}])]
+
+    assert error.value.code == "inference_upstream_disconnected"
+    assert str(error.value) == (
+        "The local model server disconnected before completing the response."
+    )
+    assert "private socket detail" not in str(error.value)
+
+
+@pytest.mark.asyncio
 async def test_upstream_5xx_is_typed_unavailable(monkeypatch):
     async def handler(request):
         return httpx.Response(503)

@@ -17,7 +17,7 @@ All test fixtures use deterministic providers or `httpx.MockTransport`; they do 
 - `POST /api/models/generation-check` explicitly runs one short real generation, discards its output and returns only verification status, model ID, elapsed time and a normalized error. It is not part of startup or periodic health polling.
 - llama.cpp, vLLM and SGLang use their serving model catalog as loaded-state evidence. Ollama additionally checks `/api/ps`; generic OpenAI-compatible runtimes remain `unknown` unless an adapter can verify load state.
 - Capability metadata currently advertises only text streaming and cooperative cancellation. Tool calls, vision, embeddings and reasoning-effort negotiation remain unsupported by this adapter.
-- Status failures use bounded error codes such as `inference_unavailable`, `inference_auth_failed`, `inference_timeout`, `inference_overloaded`, `inference_protocol_error` and `configured_model_not_loaded`. Responses do not expose the internal inference URL or transport exception details.
+- Status failures use bounded error codes such as `inference_unavailable`, `inference_auth_failed`, `inference_timeout`, `inference_overloaded`, `inference_protocol_error`, `inference_upstream_disconnected` and `configured_model_not_loaded`. Responses do not expose the internal inference URL or transport exception details.
 - Inference metrics use bounded-cardinality labels; they never include model IDs, URLs, prompts or user identifiers.
 
 For real local inference, copy `.env.example` to `.env`, set `INFERENCE_MODE=local`, select one supported local backend, provide the exact model ID and manually supply the model artifact before starting its opt-in runtime profile. Startup never downloads weights.

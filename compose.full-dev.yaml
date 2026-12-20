@@ -1,10 +1,6 @@
 # Opt-in full development stack.
-# Usage: docker compose -f compose.yaml -f compose.full-dev.yaml --profile full-dev up -d --build
+# Usage: docker compose -f compose.yaml -f compose.full-dev.yaml --profile full-dev up -d --build --pull never
 services:
-  web:
-    ports:
-      - "127.0.0.1:${WEB_PORT:-8080}:80"
-
   api:
     image: ai-coder-backend:dev
     ports:
@@ -95,6 +91,7 @@ services:
 
   flower:
     image: mher/flower:2.0.1
+    entrypoint: ["flower"]
     command:
       - --broker=redis://redis:6379/0
       - --address=0.0.0.0

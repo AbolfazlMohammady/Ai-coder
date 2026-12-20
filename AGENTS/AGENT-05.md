@@ -66,4 +66,6 @@ No files deleted. No Agent 04 frontend/Figma, A2 inference, A3 runtime/migration
 | Public upload API / object storage | NOT_IMPLEMENTED |
 
 **Latest Agent 05 implementation commit:** `9fe24265d82522b4bf127c565813cd98cadf402c`  
+**Latest Agent 05 parser/chunker fix commit:** `11ac456cfa237a83c65033de626f24dc0b20351a`  
+**Latest Agent 05 ledger/status commits:** `97d0ee4d40b97229c65cc048c6ea847424d2aca2`, `06fec0b92ac3a81328a2ac6785e3dac938948b8e`  
 **Latest Agent 05 tests/docs commits:** `c666b7e20e2ba90383dfd4bc18e56f94e06c73b8`, `6292963e1bc58e81c5f0836fc6c41f44380752cb`, `e23379fa96702049c669117e2f5a99efcce8c591`, `a0125bd929178221170aff0361217734ca57ca5b`, `fd90cc41e1943d5ff6811961486e63bebaf7d84f`, `99d32e0e3e62bf62d9a9ef39275f4aeec4434be5`, `7ceff12e680547a7b918b13f5b9a49f15e35f93d`, `01b05d56fa813bbe18ddceb04ffd7c7a56fd4ea7`, `4d6dc674431b6babfef928dba061c07c2c86d6cd`.

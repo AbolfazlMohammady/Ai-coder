@@ -22,6 +22,7 @@
 - Added normalized bounded error codes for unavailable, timeout, authentication, endpoint, upstream, rate-limit, protocol and configured-model-not-loaded states. Provider exceptions expose a stable `as_dict()` shape.
 - Added inference Prometheus counters and histograms for request outcomes, end-to-end duration and time-to-first-token. Labels are limited to mode, backend, finite outcome and finite error code.
 - Added health/failure tests using `httpx.MockTransport`; tests do not require a live model, hosted provider or model download.
+- Follow-up hardening: compare the configured model against the complete runtime catalog before limiting the UI preview to 32 entries; canonicalize backend metric labels into a finite allowlist to prevent label-cardinality drift. Added regression tests for both cases.
 
 ## Verification record
 
@@ -40,6 +41,7 @@
 - `backend/app/routers/models.py`
 - `tests/model/test_health_status.py`
 - `tests/model/README.md`
+- Follow-up commits: `015e4a1f3250f71ae313a96d31b906fed1660e42`, `ca6fc5c3b31832778e9e9be4b39bcb82d1482470`, `6136729b3b02aeaf50ef0bf967a7e8b1b883cffe`
 - `AGENTS/AGENT-02.md`
 
 ## Remaining limitations

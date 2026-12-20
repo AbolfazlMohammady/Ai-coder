@@ -121,6 +121,7 @@ class OpenAICompatibleProvider:
                 configured_model,
                 "inference_endpoint_not_found",
                 "The configured local inference service does not expose the model catalog endpoint.",
+                service_available=True,
             )
         if response.status_code == 429:
             return self._failed_status(
@@ -134,6 +135,7 @@ class OpenAICompatibleProvider:
                 configured_model,
                 "inference_upstream_error",
                 "The local inference service reported an internal error.",
+                service_available=True,
             )
         if not 200 <= response.status_code < 300:
             return self._failed_status(
@@ -297,7 +299,9 @@ class OpenAICompatibleProvider:
         return ProviderHealth(
             mode="local",
             backend=self._backend,
-            provider_available=False,
+            # The adapter is configured and selected even when its upstream is down.
+            # Runtime reachability is reported independently below.
+            provider_available=True,
             inference_service_available=service_available,
             model_catalog_match=False,
             model_load_state="unknown",
@@ -309,9 +313,9 @@ class OpenAICompatibleProvider:
         )
 
     async def health(self) -> bool:
-        """Return runtime/provider availability; use ProviderHealth.ready for model readiness."""
+        """Return local runtime reachability; model readiness is reported separately."""
         status = await self.health_status()
-        return status.provider_available
+        return status.inference_service_available
 
     async def generation_smoke_test(self) -> GenerationVerification:
         """Explicitly verify real generation without returning or logging model output."""

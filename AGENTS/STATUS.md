@@ -2,7 +2,7 @@
 
 **Reviewed:** 2026-12-20  
 **Branch:** main  
-**Latest main commit before this A1 documentation update:** recorded in commit parent; re-read from GitHub immediately before ref update.  
+**Agent 03 implementation commit:** `386cec0816abdfa6fc6e92fa809ee58306a7350b` (verified on `main`).  
 **Target runtime:** Owner's Windows PC + Docker Desktop. No dedicated server is assumed.  
 **Verification mode:** GitHub-only source review; local git status and local runtime are unavailable.
 
@@ -28,7 +28,7 @@
 7. Provider interface emits text strings only. Tool calls, vision parts, embeddings, standardized cancellation and capability negotiation are not present in the inspected adapter contract.
 8. Knowledge source/chunk models and lexical retrieval helper exist; vector values are not persisted and scope IDs do not authorize a user.
 9. Existing tests under backend/tests/ are legacy placement. D-004/D-016 require all maintained tests, fixtures, overrides and test instructions under root tests/. A1 did not move another owner's files.
-10. No tests/build/model/Docker/browser checks were run by this GitHub-only review.
+10. No tests/build/model/Docker/browser checks were run by this GitHub-only review. GitHub Actions returned no workflow runs for the Agent 03 implementation commit.
 
 ## Agent 03 CYCLE-02 source delivery
 

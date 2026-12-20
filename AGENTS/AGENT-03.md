@@ -67,5 +67,5 @@ No files deleted. No frontend or Compose files changed.
 - Agent 01 should reconcile runtime docs/traceability against the actual code and unverified tests.
 - No changes were made to A2 provider implementation or A5 knowledge schema.
 
-**Implementation commit SHA:** to be filled after the implementation commit is created.
-**Final status commit SHA:** to be filled after the status-only update is pushed.
+**Implementation commit SHA:** `386cec0816abdfa6fc6e92fa809ee58306a7350b` (present on `origin/main`).
+**Final status commit SHA:** recorded in the final delivery response; status-only follow-up commit.

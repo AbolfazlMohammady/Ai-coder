@@ -1,6 +1,6 @@
 # Memory and Retrieval Architecture
 
-**Status:** Scoped text ingestion, source/chunk query and lexical retrieval primitives are implemented in source; execution and database integration tests are unverified.
+**Status:** Scoped text ingestion, source/chunk query and lexical retrieval are implemented. Durable asynchronous ingestion is implemented in source; runtime/database integration remains unverified.
 
 ## Scope and trust boundary
 
@@ -10,14 +10,14 @@
 
 Knowledge service functions call SQLAlchemy `flush()`, never `commit()`. The API or job caller owns the transaction and should use `async with session.begin()` to make source and chunk writes atomic. Ingestion validates scope, filename, media type, text length, byte size and SHA-256 digest. Duplicate ingestion is idempotent on `(scope_type, scope_id, sha256)`; an existing source is returned without creating duplicate chunks. On flush failure the service rolls back the failed transaction and re-raises.
 
-Parser lifecycle: `processing` while the source and chunks are staged, `indexed` for non-empty chunk sets, and `empty` when extraction yields no indexable content. `parser_error` remains null for successful/empty ingestion. Extraction errors occur before persistence and are surfaced as `FileProcessingError`; no failed source row is created by the current synchronous parser boundary. A future background parser must persist `failed` and a sanitized diagnostic in its own transaction.
+Parser lifecycle: asynchronous submissions persist `processing`, successful non-empty indexing persists `indexed`, empty extraction persists `empty`, and permanent parser errors persist `failed` with a finite sanitized code. The task clears transient staged text after success or permanent failure. Retryable worker/database failures preserve staged text for redelivery. The synchronous `ingest_text` primitive remains available and caller-transaction-owned.
 
 ## Source and chunk operations
 
 - `get_source` / `list_sources`: exact scope filters; listing supports deterministic descending created/id order and bounded pagination.
 - `get_chunk` / `list_chunks`: exact scope filters plus source-scope join; chunk list is ordered by chunk index/id.
 - `delete_chunk`: scoped idempotent delete.
-- `delete_source`: removes scoped derived chunks and then source metadata within the caller's transaction; repeated deletion returns false.
+- `delete_source`: locks the scoped source row, removes scoped derived chunks and then source metadata within the caller's transaction; repeated deletion returns false. The worker rechecks source existence/status under the same row lock before persisting chunks, so deletion wins over an in-flight chunking pass.
 - `lexical_search`: filters both source and chunk by scope, includes only indexed sources, bounds query and pagination, and returns source/chunk IDs, filename, chunk index and character offsets.
 
 Scope filters are not authorization. Do not expose these helpers through internet-facing APIs until A3 supplies authenticated principal and membership enforcement.
@@ -35,6 +35,12 @@ Ties are resolved by source ID, chunk index and chunk ID. The current implementa
 EmbeddingAdapter and VisionAdapter remain typed contracts. There is no real configured local embedding/vision gateway connected to durable vector storage. No fake vector, OCR or image interpretation fallback exists. Image understanding requires an explicitly supplied real vision adapter. Audio/video are not implemented.
 
 Memory records support scoped save/list/delete and expiry filtering. Automatic extraction/promotion and a public memory API/UI are not implemented. Secrets and sensitive personal data must not be stored.
+
+## Asynchronous ingestion boundary
+
+`POST /api/v1/knowledge/sources` accepts already-extracted text and submits `knowledge.ingest` through the PostgreSQL job/outbox contract. The task payload contains only source/scope identifiers. Text is staged temporarily in the `knowledge_sources.pending_text` column, then cleared after indexing or permanent failure. The endpoint is local-development only because scope IDs are caller supplied and authentication/authorization are not implemented. It is not a binary upload endpoint and does not perform extraction itself.
+
+The migration `0003_knowledge_ingestion_staging` adds the nullable staging column after A3's background-job migration. Run Alembic through head before using the endpoint or workers.
 
 ## Upload boundary
 

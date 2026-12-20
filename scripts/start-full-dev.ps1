@@ -110,9 +110,13 @@ try {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         throw "Docker CLI was not found. Install/start Docker Desktop and retry."
     }
-    & docker info *> $null
-    if ($LASTEXITCODE -ne 0) {
-        throw "Docker Engine is unavailable. Start Docker Desktop and wait until its engine is running."
+    # Merge stderr into stdout before discarding it. Docker Desktop may emit a harmless
+    # DOCKER_INSECURE_NO_IPTABLES_RAW warning on stderr; PowerShell Stop preference must
+    # not convert that warning into a terminating script error.
+    & docker info 2>&1 | Out-Null
+    $dockerInfoExitCode = $LASTEXITCODE
+    if ($dockerInfoExitCode -ne 0) {
+        throw "Docker Engine is unavailable (docker info exit code $dockerInfoExitCode). Start Docker Desktop and wait until its engine is running."
     }
 
     Write-Host "[3/6] Validating the complete Compose configuration..."

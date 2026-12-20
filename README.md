@@ -1,81 +1,74 @@
 # AI-Coder
 
-A self-hostable AI workspace prototype: React + TypeScript frontend, FastAPI backend, PostgreSQL persistence, and an OpenAI-compatible streaming model gateway.
+A self-hostable AI workspace prototype: React + TypeScript frontend, FastAPI backend, PostgreSQL persistence, and a local-first model gateway.
 
-> This is the first runnable foundation, not a frontier model trained from scratch. Configure a hosted or self-hosted model endpoint in `.env`.
+> AI-Coder does not train a foundation model. It runs open-weight models through inference engines controlled by the operator. The default configuration targets a local llama.cpp server; no hosted LLM API key is required.
 
 ## Quick start (Docker)
 
-Requirements: Docker Engine/Desktop with the Compose plugin.
+Requirements: Docker Engine and the Compose plugin.
+
+1. Copy the environment template:
 
 ```bash
-# Windows PowerShell:
+# Windows PowerShell
 Copy-Item .env.example .env
 
-# macOS / Linux:
+# macOS / Linux
 cp .env.example .env
 ```
 
-Edit `.env` and set `LLM_API_KEY` and `LLM_MODEL`. Change the local database password before using this beyond a throwaway development machine. Then run:
+2. Download a compatible GGUF model yourself into `models/gguf/`. Set `MODEL_FILE` in `.env` to the exact filename. Model weights are not downloaded on container startup.
+
+3. Start the CPU/local profile:
 
 ```bash
-docker compose up --build -d
+docker compose --profile cpu up --build -d
 docker compose ps
-docker compose logs -f api
+docker compose logs -f api llama-cpp
 ```
 
 Open **http://localhost:8080**.
 
-Stop with `docker compose down`. To erase local database data intentionally, run `docker compose down -v`.
+Stop with `docker compose down`. To erase database/model-manager state intentionally, run `docker compose down -v`. Model files in `models/gguf` remain on the host.
 
-## Configuration
+## Select another local runtime
 
-| Variable | Purpose | Default |
-|---|---|---|
-| `LLM_API_KEY` | Model provider API key | empty |
-| `LLM_BASE_URL` | OpenAI-compatible API base URL | OpenAI |
-| `LLM_MODEL` | Model identifier accepted by provider | `gpt-4.1-mini` |
-| `DATABASE_URL` | Async PostgreSQL connection string | Compose service |
-| `WEB_PORT` | Host port for the web app | `8080` |
-| `CORS_ORIGINS` | Allowed browser origins | localhost Vite |
-
-The model API key is never committed. Without a configured provider key, the chat endpoint returns a clear configuration error in the stream.
-
-## Local development
-
-Backend:
+Configure `LLM_BASE_URL` and `LLM_MODEL` to match the selected runtime, then enable exactly one profile.
 
 ```bash
-cd backend
-python -m venv .venv
-# Windows: .venv\\Scripts\\activate
-# macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+# NVIDIA GPU / vLLM
+docker compose --profile vllm up -d
+
+# NVIDIA GPU / SGLang
+docker compose --profile sglang up -d
+
+# Developer / Ollama
+docker compose --profile ollama up -d
 ```
 
-Frontend:
+For GPU profiles, install a compatible host driver and NVIDIA Container Toolkit first. Review [Model deployment](docs/MODEL_DEPLOYMENT.md). Runtime services are private to the Compose inference network and are not published as public host ports.
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+## Configuration and architecture
 
-For local development, set `DATABASE_URL` to a reachable PostgreSQL instance and `VITE_API_URL=http://localhost:8000` in the frontend environment.
+- [Model serving architecture](docs/MODEL_SERVING.md)
+- [Model deployment](docs/MODEL_DEPLOYMENT.md)
+- [Hardware requirements](docs/HARDWARE_REQUIREMENTS.md)
+- [Project context](docs/PROJECT_CONTEXT.md)
+
+The protocol path named `/v1` is an OpenAI-compatible local API contract; the default URL is a Compose service, not OpenAI's cloud API.
 
 ## Current capabilities
 
 - Chat-first responsive interface.
 - Persistent conversations and messages in PostgreSQL.
-- OpenAI-compatible streaming chat provider.
-- Docker Compose startup for web, API, and database.
-- Liveness/readiness endpoints.
+- Streaming text generation through a self-hosted OpenAI-compatible model server.
+- Default local llama.cpp Compose profile with persistent host model files.
+- Optional vLLM, SGLang and Ollama runtime profiles.
+- Liveness/readiness endpoints and active-runtime health endpoint.
 
 ## Not implemented yet
 
-Authentication/workspaces, file and image uploads, MCP/plugin registry, skills marketplace, long-term memory, coding workspace/sandbox, browser automation, model routing, migrations, and production hardening are later milestones. Do not expose this prototype publicly without adding authentication, secret management, rate limiting, and sandbox isolation.
+Authentication/workspaces, file and image uploads, MCP/plugin registry, skills marketplace, long-term memory, coding workspace/sandbox, browser automation, dynamic model routing/fallback, model load/unload control plane, queue/backpressure, cancellation propagation, resource monitoring, migrations and full production hardening remain future work.
 
-## Project direction
-
-Read [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) before making architectural changes.
+Never expose this prototype publicly without adding authentication, secret management, rate limiting and sandbox isolation.

@@ -420,6 +420,11 @@ class OpenAICompatibleProvider:
                         raise ProviderProtocolError(
                             f"The local model server rejected the request with HTTP {status_code}."
                         ) from exc
+                    except httpx.RemoteProtocolError as exc:
+                        raise ProviderUnavailableError(
+                            "The local model server disconnected before completing the response.",
+                            code="inference_upstream_disconnected",
+                        ) from exc
                     except httpx.ConnectError as exc:
                         raise ProviderUnavailableError(
                             "The configured local model server is unavailable."

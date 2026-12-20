@@ -1,6 +1,6 @@
 # File Ingestion Pipeline
 
-**Status:** Bounded extraction primitives and scoped persistence exist. A local-development endpoint now accepts extracted text and schedules chunk indexing through the durable background-job runtime. Binary upload API, object storage and malware scanning remain unimplemented.
+**Status:** Bounded extraction primitives and scoped persistence exist. A local-development endpoint accepts extracted text or base64-encoded file bytes and schedules extraction/chunking through the durable background-job runtime. Production object storage and malware scanning remain unimplemented.
 
 ## Supported parsers
 
@@ -32,13 +32,13 @@ Optional parser libraries are imported only at the relevant boundary. Missing de
 
 The parser returns SHA-256, safe basename, normalized media type, byte size, optional page count and warnings. Chunk records preserve exact source character offsets. The persistence service validates scope/input, enforces scope+digest idempotency, stages source/chunks and flushes atomically under the caller-owned transaction. It does not commit.
 
-Parser failures are returned as typed errors before persistence; callers should translate them to a safe client error and record a sanitized diagnostic. Durable text/file indexing runs as `knowledge.ingest` after extracted text or original file bytes are staged in PostgreSQL. The worker uses short transactions, rechecks the source under a row lock before writing chunks, persists `indexed` / `empty` / sanitized `failed` states and clears staged text after terminal parser outcomes. Retryable infrastructure failures leave the staged text available for redelivery.
+The synchronous extraction primitive returns typed errors before persistence. In the background path, permanent file-extraction/chunking failures are recorded as sanitized `failed` source states. Durable text/file indexing runs as `knowledge.ingest` after extracted text or original file bytes are staged in PostgreSQL. The worker uses short transactions, rechecks the source under a row lock before writing chunks, persists `indexed` / `empty` / sanitized `failed` states and clears staged text/bytes after terminal parser outcomes. Retryable infrastructure failures leave staged input available for redelivery.
 
 ## Data lifecycle
 
 Source and chunk list/get/delete operations require an exact ScopeRef filter. Pagination is bounded. Source deletion removes derived chunks in the same caller transaction. Scope filtering is not user authorization; public upload APIs must wait for A3 identity and ACL integration.
 
-`POST /api/v1/knowledge/sources` accepts either extracted text or a base64-encoded file in JSON. For files, original bytes are temporarily staged in PostgreSQL and the worker invokes the existing `extract_file` allowlisted parser before chunking; the task broker carries only source/scope identifiers. This is a local-development ingestion endpoint, not a production object-storage workflow. The scope fields are not authenticated, so this endpoint and the generic job APIs are local-development only. Object storage, antivirus/signature validation and retention scheduling are not implemented. Do not upload untrusted binary content to a publicly reachable endpoint.
+`POST /api/v1/knowledge/sources` accepts either extracted text or a base64-encoded file in JSON. For files, original bytes are temporarily staged in PostgreSQL and the worker invokes the existing `extract_file` allowlisted parser before chunking; the task broker carries only source/scope identifiers. This is a local-development JSON ingestion endpoint, not a production object-storage/multipart upload workflow. The scope fields are not authenticated, so this endpoint and the generic job APIs are local-development only. Object storage, antivirus/signature validation and retention scheduling are not implemented. Do not upload untrusted binary content to a publicly reachable endpoint.
 
 ## Verification
 

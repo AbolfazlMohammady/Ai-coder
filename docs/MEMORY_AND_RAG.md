@@ -10,7 +10,7 @@
 
 Knowledge service functions call SQLAlchemy `flush()`, never `commit()`. The API or job caller owns the transaction and should use `async with session.begin()` to make source and chunk writes atomic. Ingestion validates scope, filename, media type, text length, byte size and SHA-256 digest. Duplicate ingestion is idempotent on `(scope_type, scope_id, sha256)`; an existing source is returned without creating duplicate chunks. On flush failure the service rolls back the failed transaction and re-raises.
 
-Parser lifecycle: asynchronous submissions persist `processing`, successful non-empty indexing persists `indexed`, empty extraction persists `empty`, and permanent parser errors persist `failed` with a finite sanitized code. The task clears transient staged text after success or permanent failure. Retryable worker/database failures preserve staged text for redelivery. The synchronous `ingest_text` primitive remains available and caller-transaction-owned.
+Parser lifecycle: asynchronous submissions persist `processing`, successful non-empty indexing persists `indexed`, empty extraction persists `empty`, and permanent parser errors persist `failed` with a finite sanitized code. The task clears transient staged text or file bytes after success or permanent failure. Retryable worker/database failures preserve staged input for redelivery. The synchronous `ingest_text` primitive remains available and caller-transaction-owned.
 
 ## Source and chunk operations
 
@@ -44,7 +44,7 @@ The migration `0003_knowledge_ingestion_staging` adds nullable text and binary s
 
 ## Upload boundary
 
-The current parser is a bounded extraction primitive, not an upload API or object-storage service. It enforces a 25 MiB payload limit, a 5M character extraction limit, bounded office ZIP entries/uncompressed size, basename reduction, format allowlists and image MIME allowlist. Client-provided MIME is not proof of content type; production upload must additionally perform file-signature detection, malware scanning, parser timeouts, generated storage names, storage ACL binding and cleanup of partial objects. A3/A6 coordination is required before endpoint/object-store work.
+The extraction primitive is bounded; the new local-development JSON endpoint is not a production upload or object-storage service. It enforces a 25 MiB payload limit, a 5M character extraction limit, bounded office ZIP entries/uncompressed size, basename reduction, format allowlists and image MIME allowlist. Client-provided MIME is not proof of content type; production upload must additionally perform file-signature detection, malware scanning, parser timeouts, generated storage names, storage ACL binding and cleanup of partial objects. A3/A6 coordination is required before endpoint/object-store work.
 
 ## Verification status
 

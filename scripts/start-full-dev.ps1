@@ -150,12 +150,14 @@ try {
     # Remove only the previous migration container so every startup checks the current Alembic head.
     # This never removes PostgreSQL, Redis, or monitoring volumes.
     Invoke-Compose @("rm", "-f", "migrate")
-    if ($NoBuild) {
-        Invoke-Compose @("up", "-d")
+
+    # Full-dev is cache-first by default: never contact a registry during startup.
+    # If an image is missing, Compose fails clearly instead of downloading unexpectedly.
+    $upArguments = @("up", "-d", "--pull", "never")
+    if (-not $NoBuild) {
+        $upArguments += "--build"
     }
-    else {
-        Invoke-Compose @("up", "-d", "--build")
-    }
+    Invoke-Compose $upArguments
 
     $webPort = Get-DotEnvValue "WEB_PORT" "8080"
     $apiPort = Get-DotEnvValue "API_PORT" "8000"

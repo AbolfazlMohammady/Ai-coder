@@ -26,12 +26,12 @@ def chunk_text(text: str, *, chunk_size: int = 1200, overlap: int = 160) -> list
         if hard_end < len(text):
             floor = start + max(1, chunk_size // 2)
             boundary = max(
-                text.rfind("\\n\\n", floor, hard_end),
-                text.rfind("\\n", floor, hard_end),
+                text.rfind("\n\n", floor, hard_end),
+                text.rfind("\n", floor, hard_end),
                 text.rfind(" ", floor, hard_end),
             )
             if boundary > start:
-                end = boundary + (2 if text[boundary:boundary + 2] == "\\n\\n" else 1)
+                end = boundary + (2 if text[boundary:boundary + 2] == "\n\n" else 1)
         piece = text[start:end]
         if piece.strip():
             chunks.append(Chunk(len(chunks), piece, start, end))

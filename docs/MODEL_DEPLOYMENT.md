@@ -2,66 +2,70 @@
 
 ## Runtime selection
 
-Use exactly one inference runtime profile at a time unless the host has separately budgeted devices/resources.
+Run one inference runtime profile at a time unless hardware resources are deliberately partitioned.
 
-### CPU/local development (default)
+### CPU/local: llama.cpp (default)
+
+1. Copy `.env.example` to `.env`.
+2. Download a compatible GGUF model yourself into `./models/gguf/`.
+3. Set `MODEL_FILE` in `.env` to the exact filename.
+4. Start:
 
 ```bash
-cp .env.example .env
-# Download a compatible GGUF file into ./models/gguf before starting.
-docker compose --profile cpu up -d --build
+docker compose --profile cpu up --build -d
+docker compose ps
+docker compose logs -f api llama-cpp
 ```
 
-Default server command mounts `./models/gguf` read-only and expects `MODEL_FILE` to name an existing GGUF file. No model is downloaded during container startup. Choose a small model suitable for the actual host; quality and performance depend strongly on model and quantization.
+Weights are not downloaded by container startup. CPU mode uses `MODEL_GPU_LAYERS=0`; use non-zero offload only after checking GPU compatibility and available VRAM.
 
-### NVIDIA GPU: vLLM
+### NVIDIA: vLLM
 
-Install a supported NVIDIA driver and NVIDIA Container Toolkit, then verify `nvidia-smi` and Docker GPU visibility. Configure `INFERENCE_MODEL`, `HF_HOME` and optional Hugging Face access through a secret. Start:
+Install a compatible NVIDIA driver and NVIDIA Container Toolkit. Verify `nvidia-smi` on the host and Docker GPU passthrough before launching. Set `INFERENCE_MODEL`, `MODEL_CONTEXT_SIZE`, `HF_HOME` and optional token secret for gated assets. Start:
 
 ```bash
 docker compose --profile vllm up -d
 docker compose logs -f vllm
 ```
 
-vLLM uses the official `vllm/vllm-openai` image and exposes the compatible API only on the private Compose network. It requires a supported accelerator and model/runtime combination; CPU-only operation is not promised by this profile.
+The example image is configurable. For production, pin a tested release/digest. Do not expose port 8000 publicly; the service is private to the Compose inference network. The model may be fetched into the persistent cache on first launch, not on every restart.
 
-### NVIDIA GPU: SGLang
+### NVIDIA: SGLang
 
 ```bash
 docker compose --profile sglang up -d
 docker compose logs -f sglang
 ```
 
-SGLang currently targets a compatible NVIDIA/CUDA deployment in this profile. Pin a tested release tag before production rollout; the example image tag is intentionally configurable.
+Select a release compatible with the host's CUDA driver, device and model. The sample profile is a starting point, not a validated production matrix. Pin a release before deployment.
 
-### Developer: Ollama
+### Development: Ollama
 
-Install or run Ollama locally. The `ollama` Compose profile starts the local server with a persistent model volume. Pull models explicitly after startup using the Ollama CLI/API. Do not select Ollama Cloud endpoints in a self-hosted deployment.
+```bash
+docker compose --profile ollama up -d
+```
 
-## Environment variables
+Ollama stores model state in a persistent volume. Pull models explicitly through its local CLI/API after the server is ready. Do not configure cloud endpoints for a self-hosted deployment.
 
-See `.env.example`. Important settings:
+## App endpoint configuration
 
-- `INFERENCE_MODEL`: model ID/path passed to a runtime.
-- `MODEL_FILE`: local GGUF filename under `./models/gguf`.
-- `MODEL_CONTEXT_SIZE`: configured context length.
-- `MODEL_GPU_LAYERS`: llama.cpp GPU offload layers; `0` means CPU.
-- `VLLM_IMAGE`, `SGLANG_IMAGE`, `OLLAMA_IMAGE`: runtime image pins.
-- `LLM_BASE_URL`, `LLM_MODEL`, `INFERENCE_BACKEND`: app-side gateway target and metadata.
+Set `INFERENCE_BACKEND`, `LLM_BASE_URL` and `LLM_MODEL` to the selected runtime:
+- llama.cpp: `http://llama-cpp:8080/v1`
+- vLLM: `http://vllm:8000/v1`
+- SGLang: `http://sglang:30000/v1`
+- Ollama: `http://ollama:11434/v1`
 
-Do not store actual access tokens in the checked-in env example.
+The app gateway uses OpenAI-compatible chat-completions transport. The protocol name does not imply a dependency on OpenAI.
 
-## Health and troubleshooting
+## GPU diagnostics
 
-1. Check `docker compose ps` and `docker compose logs <runtime>`.
-2. Check GPU visibility on host using `nvidia-smi`.
-3. Check Docker GPU passthrough using `docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi` with an image compatible with the host's supported driver.
-4. Verify the runtime endpoint from the API container: `curl http://<service>:<port>/v1/models`.
-5. Check model path/permissions and confirm the model file exists in the persistent mount.
-6. For CUDA/driver failures, compare the selected runtime release requirements with installed driver and toolkit; do not blindly upgrade host drivers on a production machine.
+- Host: `nvidia-smi`
+- Container passthrough (use an image matching installed driver support): `docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi`
+- Runtime logs: `docker compose logs <service>`
+- API-side runtime endpoint: `curl http://<service>:<port>/v1/models`
 
-## Production notes
+A successful host `nvidia-smi` does not prove Docker can expose the GPU. If GPU access fails, inspect NVIDIA Container Toolkit installation/runtime configuration and driver compatibility.
 
-- Use a private network for runtime services, a reverse proxy for public ingress, resource limits, persistent volumes, backups and immutable image tags.
-- Add a dedicated authenticated model-control service before enabling remote model load/unload operations.
-- The API currently performs inference requests directly; it is not yet a durable queue or multi-tenant scheduler.
+## Production hardening
+
+Use private network ingress, proxy/TLS, authentication and authorization on the app, resource limits, backups, immutable image versions, health checks and monitored logs. Do not rely on an inference API key as the only security control. Add a dedicated authenticated model-control service before remote load/unload is implemented.

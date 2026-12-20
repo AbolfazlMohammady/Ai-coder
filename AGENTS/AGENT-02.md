@@ -28,6 +28,9 @@
 - Tightened `LLM_BASE_URL` validation to reject embedded credentials, query parameters and fragments. Bounded and sanitized `LLM_MODEL` and `LLM_API_KEY` configuration.
 - Moved the overall deadline around semaphore acquisition and stream consumption. Queue saturation now produces the typed `inference_overloaded` error instead of waiting indefinitely; cancellation still releases the concurrency slot.
 - Added deterministic tests for backend-specific loaded-state evidence, Ollama status, explicit generation verification, missing model behavior, URL/model validation and bounded queue admission.
+- Corrected health semantics: adapter selection remains available independently from runtime reachability; HTTP error responses prove the process responded, while network failure/timeout reports the runtime unreachable. The legacy `health()` boolean now reflects runtime reachability.
+- Added a normalized `inference_upstream_disconnected` failure for premature upstream transport disconnects, with tests asserting safe public diagnostics.
+- Added explicit local provider-factory selection and health-semantics regression coverage under `tests/model/`.
 - Updated model serving/deployment/operator docs with exact status semantics and manual verification commands.
 
 ## Verification record

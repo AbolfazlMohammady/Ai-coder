@@ -79,10 +79,10 @@ No files deleted. No Agent 04 frontend/Figma, A2 inference, A3 runtime/migration
 
 ## Delivered
 
-- Added `POST /api/v1/knowledge/sources` for local-development submission of already-extracted text. It creates a scoped Knowledge source and a durable `knowledge.ingest` job in the caller's PostgreSQL transaction.
+- Added `POST /api/v1/knowledge/sources` for local-development submission of extracted text or base64-encoded original file bytes. It creates a scoped Knowledge source and a durable `knowledge.ingest` job in the caller's PostgreSQL transaction.
 - Added `backend/app/knowledge/jobs.py`: stages bounded extracted text in PostgreSQL, submits only stable source/scope identifiers to the generic jobs API, derives a stable idempotency key from scope + SHA-256, handles concurrent source creation with a savepoint, and re-arms terminal failed/expired jobs on an explicit resubmission.
 - Added `backend/app/knowledge/tasks.py`: registers the A5-owned async handler with `register_handler("knowledge.ingest", ...)`. The handler does not import or configure Celery/Redis. It reloads source data using the exact scope, chunks outside DB transactions, then rechecks and persists under a row lock.
-- Added nullable `KnowledgeSource.pending_text` staging field and additive migration `0003_knowledge_ingestion_staging`. Staged text is cleared after indexed/empty completion or permanent parser failure.
+- Added nullable `KnowledgeSource.pending_text` and `pending_content` staging fields and additive migration `0003_knowledge_ingestion_staging`. The worker runs the existing bounded `extract_file` pipeline for file submissions. Staged text/bytes are cleared after indexed/empty completion or permanent parser failure.
 - Persisted parser lifecycle: `processing`, `indexed`, `empty`, and sanitized `failed`. Retryable infrastructure failures preserve staged text for at-least-once delivery.
 - Duplicate deliveries are safe: terminal source states return without recreating chunks. Chunk persistence is one transaction; existing derived chunks are replaced atomically.
 - Deletion is serialized with worker finalization. A worker rechecks source existence/status/digest under a row lock before writing chunks, so a deletion or source replacement cannot be undone by stale work.
@@ -92,9 +92,9 @@ No files deleted. No Agent 04 frontend/Figma, A2 inference, A3 runtime/migration
 
 ## Important boundary
 
-The new endpoint accepts extracted text only; it is not a binary upload/object-storage API and does not run file extraction itself. Existing extraction functions remain a separate parser boundary. The staging column temporarily stores up to the existing 5,000,000-character limit and is cleared after terminal parser outcomes. This endpoint and job APIs remain local-development only because authentication and trusted scope authorization are not implemented. Do not expose them to untrusted networks.
+The new endpoint accepts either extracted text or base64-encoded file bytes. Original file bytes are staged temporarily in PostgreSQL (up to 25 MiB) and passed to the existing bounded extraction pipeline by the worker; text staging retains the existing 5,000,000-character limit. This is not a production object-storage workflow: authentication, trusted scope authorization, malware/signature scanning and storage ACLs remain absent. This endpoint and job APIs remain local-development only because authentication and trusted scope authorization are not implemented. Do not expose them to untrusted networks.
 
-No Celery app, Redis configuration, task dispatcher, generic job status API, AgentRun worker, Compose profile, frontend or A6-owned file was modified by A5. The handler uses A3's published registry contract and is imported lazily by the generic task wrapper.
+No Celery app, Redis configuration, task dispatcher, generic job status API, AgentRun worker, Compose profile, frontend or A6-owned file was modified by A5. The handler uses A3's published registry contract and is imported lazily by the generic task wrapper. The task runs the existing `extract_file` parser on staged bytes outside DB transactions, then chunks and persists provenance offsets atomically.
 
 ## Files changed in CYCLE-03
 
@@ -151,6 +151,13 @@ No Celery app, Redis configuration, task dispatcher, generic job status API, Age
 - `74d4ec30c37249316559c57d7d16f2ffaa44ff2a` — terminal-job retry re-arming
 - `5c96767ae979225ba4448857b145fcedf68ded79` — concurrent source staging
 - `5a78983d658ef4df7f7d3e70a4130582d02308c6` — bounded metadata validation
+- `a40d2e7639aecba8f66fbfea5a00b953184b4c35` — binary staging model
+- `5e691e1259c9dacfbdeabb9dc83c7f5da95fed72` — binary staging migration
+- `eb6a5416ccb4d2736df7ee2d1fc7fb06c895c6de` — file staging and shared job submission
+- `3cece3eee5e755b3609e4a42ff04b77b224f6ccf` — background file extraction/chunking
+- `14f2c2cf937e92dc77a34c8b99462f95a1fdd7be` — base64 file ingestion API
+- `2bf022f04aaeb6b80969b8e8c0ed78d2a7d2e873` — extraction success/failure tests
+- `cd3e71c337b7d62394fdf2b49606eb7cdf748410` — retryable failure preservation test
 - `2e91c2de36c36ca9048ce7a17da6e41bc3878768` — memory/RAG docs
 - `0bd56143ddb2c28beb6eef69ff11b815f8ec3399` — file pipeline docs
 - `fd5e00d572e56beb19edd2adf7b619beeb55170c` — background jobs docs

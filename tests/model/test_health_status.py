@@ -52,6 +52,25 @@ async def test_local_status_reports_exact_configured_model_identity(monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_configured_model_after_catalog_preview_limit_is_still_detected(monkeypatch):
+    async def handler(request):
+        entries = [{"id": f"model-{index:02}"} for index in range(40)]
+        entries.append({"id": "model-z"})
+        return httpx.Response(200, json={"data": entries})
+
+    provider = make_provider(monkeypatch, handler)
+    from app.providers import openai_compatible
+
+    monkeypatch.setattr(openai_compatible.settings, "llm_model", "model-z")
+    status = await provider.health_status()
+
+    assert status.model_loaded is True
+    assert status.actual_model == "model-z"
+    assert "model-z" in status.available_models
+    assert len(status.available_models) == 32
+
+
+@pytest.mark.asyncio
 async def test_local_service_up_but_configured_model_missing_is_not_ready(monkeypatch):
     async def handler(request):
         return httpx.Response(200, json={"data": [{"id": "other-model"}]})
@@ -113,3 +132,11 @@ def test_provider_errors_have_stable_public_shape():
         "code": "inference_unavailable",
         "message": "The local inference service is unavailable.",
     }
+
+
+def test_metric_backend_labels_are_canonical_and_bounded():
+    from app.providers.metrics import normalize_backend
+
+    assert normalize_backend("LLAMA_CPP") == "llama.cpp"
+    assert normalize_backend(" deterministic-mock ") == "mock"
+    assert normalize_backend("custom-user-backend") == "unknown"

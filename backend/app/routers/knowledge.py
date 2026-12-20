@@ -27,7 +27,7 @@ class KnowledgeIngestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scope_type: MemoryScope
     scope_id: str = Field(min_length=1, max_length=200)
-    owner_user_id: str | None = Field(default=None, max_length=200)
+    owner_user_id: str | None = Field(default=None, min_length=1, max_length=200)
     filename: str = Field(min_length=1, max_length=512)
     media_type: str = Field(min_length=1, max_length=150)
     text: str | None = Field(default=None, max_length=MAX_SOURCE_CHARS)

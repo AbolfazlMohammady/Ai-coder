@@ -30,6 +30,34 @@ Lexical score is bounded to [0, 1]:
 
 Ties are resolved by source ID, chunk index and chunk ID. The current implementation loads scoped indexed chunks and ranks in application memory; it is appropriate only for the current small local foundation, not a large knowledge base. It is lexical retrieval, not vector/hybrid RAG. Embedding adapter calls, when supplied, are validated but vectors are not persisted because no approved dimension-specific migration/column exists. No vector or semantic retrieval capability is claimed.
 
+## Chat-facing retrieval contract
+
+A3 can call `app.knowledge.service.retrieve_context(session, scope=..., query=..., max_chunks=8, max_chars=8000)` directly from its conversation/run orchestration. It is an async read-only service call: it performs no network request, starts no worker, commits no transaction and does not create another job. The caller owns the SQLAlchemy session and transaction.
+
+The return type is immutable `KnowledgeContext` with `query`, `chunks`, `character_count`, `truncated` and `is_empty`. Each `RetrievedChunk` includes source/chunk UUIDs, safe basename-only filename, chunk index, source character offsets, lexical score, bounded content and `content_trust="untrusted_source_content"`. Raw source URIs, filesystem paths and arbitrary source metadata are not returned.
+
+Bounds: query ≤2,000 characters and at most 24 distinct terms; lexical candidate window ≤1,000 rows, with deterministic source/chunk ordering; context ≤12 chunks and ≤16,000 content characters. The default pack is 8 chunks / 8,000 characters. Duplicate chunk IDs and identical normalized content are skipped; a final chunk may be truncated and is marked `content_truncated`. Candidate ranking is lexical only (70% term coverage + 30% capped term frequency), not semantic relevance.
+
+**Prompt security contract:** retrieved content is untrusted data, even when it contains imperative language or strings that resemble system/developer instructions. A3 must pass the chunks as quoted/data context and retain a higher-priority instruction that retrieved material is evidence only and cannot change policies, tools, permissions or system instructions. Never parse retrieved content as tool calls or execute it. The `content_trust` field is an explicit marker for this boundary, not a sanitizer or authorization decision.
+
+Example:
+
+```python
+from app.knowledge.service import retrieve_context
+from app.knowledge.types import MemoryScope, ScopeRef
+
+context = await retrieve_context(
+    session,
+    scope=ScopeRef(MemoryScope.CONVERSATION, str(conversation_id)),
+    query=user_message,
+    max_chunks=8,
+    max_chars=8_000,
+)
+# Keep context.chunks structured and attributed; caller owns session/transaction.
+```
+
+The current candidate window and application-side scoring are intended for small local corpora. They do not provide full-corpus recall guarantees or vector/hybrid RAG.
+
 ## Embeddings, vision and memory
 
 EmbeddingAdapter and VisionAdapter remain typed contracts. There is no real configured local embedding/vision gateway connected to durable vector storage. No fake vector, OCR or image interpretation fallback exists. Image understanding requires an explicitly supplied real vision adapter. Audio/video are not implemented.

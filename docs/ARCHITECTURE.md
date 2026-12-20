@@ -1,249 +1,193 @@
 # AI-Coder Architecture
 
-**Status:** Architecture proposal, grounded in repository inspection on 2026-12-20.  
-**Scope:** Target architecture and subsystem contracts. This document does not claim these systems are implemented.
+**Status:** Target architecture proposal grounded in repository inspection.  
+**Reviewed:** 2026-12-20  
+**Important:** This document defines boundaries and future design. It does not claim unimplemented components are live.
 
 ## 1. Executive decision
 
-Build AI-Coder as a **modular monolith control plane** with two separately isolated execution planes:
+Build AI-Coder as a modular-monolith control plane with independently isolated execution components:
 
-1. **Control plane (FastAPI):** identity, workspaces, conversations, model registry/routing, agent-run API, policy/approval, MCP/skills catalog, memory metadata, audit, and web-facing streaming.
-2. **Execution plane:** durable worker processes, inference servers, and disposable workspace sandboxes. These run as separate containers/processes with constrained permissions and internal networking.
+1. **Control plane (FastAPI):** identity, workspaces, conversations, model registry/routing, agent-run API, policy/approval, MCP/skills catalog, memory metadata, audit and web-facing event stream.
+2. **Execution plane:** durable workers, inference engines and disposable workspace sandboxes.
+3. **Data plane:** PostgreSQL canonical state, Redis coordination/queue/stream fanout and object storage for binary artifacts when uploads arrive.
 
-Keep PostgreSQL as the system of record. Add Redis for queue coordination, leases, cancellation signals, and ephemeral stream fan-out. Add an S3-compatible object store only when attachments/artifacts are introduced. Start with PostgreSQL + pgvector for retrieval; do not introduce a second vector database until measured workload justifies it.
+No paid hosted LLM API is required or configured in the default deployment. Local inference is the default. Do not silently fall back to hosted providers.
 
-No paid hosted LLM API is required or configured in the default deployment. A hosted adapter may be an explicit, disabled-by-default optional extension, but local inference is the supported baseline.
+## 2. Current baseline
 
-## 2. Current repository baseline
-
-Inspected the public `main` branch tree and source files: README, PROJECT_CONTEXT, Compose, .env.example, backend settings/db/models/provider/router/schemas/tests/Dockerfile, and frontend package/App/styles/Dockerfile.
-
-Existing:
+Verified in `main`:
 - React 19 + TypeScript + Vite frontend.
-- FastAPI backend, Python 3.12 image, Pydantic Settings.
-- SQLAlchemy async models for Conversation and Message.
-- PostgreSQL 17 Compose service with persistent volume and health check.
-- One generic OpenAI-compatible streaming provider adapter.
-- Chat history persistence and SSE token deltas.
-- Liveness/readiness endpoints and one health test.
+- FastAPI backend with Pydantic Settings and SQLAlchemy async.
+- PostgreSQL 17 service with persistent volume and health check.
+- Conversation/message persistence.
+- Generic OpenAI-compatible text streaming adapter; current local configuration supplies an internal bearer-token placeholder.
+- Liveness/readiness routes.
+- Three backend test modules: health, local model configuration and mocked SSE parsing.
+- Compose profiles for llama.cpp, vLLM, SGLang and Ollama. Model artifacts are operator-provided/downloaded; llama.cpp filename in the example is a placeholder.
 
-Important gaps verified in source:
-- Default model URL is `https://api.openai.com/v1`; default model is `gpt-4.1-mini`.
-- README instructs users to set `LLM_API_KEY`; provider raises a configuration error without it.
-- Provider interface only streams text; it has no typed tool calls, structured output, multimodal parts, usage, capability metadata, or cancellation contract.
-- Conversation/message tables have no user/workspace ownership. There is no authentication.
-- Startup calls `Base.metadata.create_all`; Alembic migrations are absent.
-- Compose has only web, API, and DB: no Redis, worker, model server, object store, sandbox, or tracing.
-- The API performs inference from the request streaming coroutine; no durable task queue or persisted run state.
-- Error streaming exposes RuntimeError text to the client and no durable error/event record is stored.
-- Frontend has a chat shell; Projects, Tools & Skills, attachments and settings are placeholders.
-- One health test exists; no test suite evidence was run as part of this architecture research.
+Not verified as working in this review: actual model load, GPU passthrough, successful end-to-end inference against an installed model, throughput benchmarks or deployment-host hardware.
+
+Important limitations:
+- Conversation/message tables do not carry user/workspace ownership; authentication is absent.
+- Startup currently calls SQLAlchemy `create_all`; migration lifecycle is not present.
+- API inference is request-bound; no durable queue/worker/run checkpoints or replayable event store exist.
+- Provider contract is text-stream-only; it lacks normalized tool-call, multimodal, cancellation, usage and capability contracts.
+- No Redis/worker/sandbox/MCP runtime/skills marketplace/object store/OTel stack is present as a runnable Compose service.
+- Frontend has a chat shell and placeholder sections for advanced capabilities.
+- Tests were inspected but not executed by this GitHub review.
 
 ## 3. Target topology
 
 ```mermaid
 flowchart TB
-  Browser[React Web App] -->|HTTPS / SSE or WebSocket| API[FastAPI Control Plane]
-  API --> PG[(PostgreSQL: canonical state)]
-  API --> Redis[(Redis: queue, leases, stream fanout)]
-  API --> Obj[(S3-compatible object storage)]
-  API --> Policy[Policy and Approval Engine]
-  API --> Registry[Model and Tool Registries]
+  Browser[React Web App] --> Proxy[Reverse Proxy and TLS]
+  Proxy --> API[FastAPI Control Plane]
+  API --> PG[(PostgreSQL)]
+  API --> Redis[(Redis)]
+  API --> Policy[Policy and Approval]
+  API --> Registry[Model and Tool Registry]
   Worker[Durable Agent Worker] --> PG
   Worker <--> Redis
-  Worker --> Gateway[Inference Gateway / Adapter Layer]
+  Worker --> Gateway[Inference Adapter Gateway]
   Gateway --> VLLM[vLLM]
   Gateway --> SGL[SGLang]
   Gateway --> Llama[llama.cpp]
-  Worker --> MCP[MCP Client Manager]
-  Worker --> Sandbox[Sandbox Supervisor]
-  Sandbox --> Runtime[Ephemeral Workspace Container]
+  Worker --> MCP[MCP Manager]
+  Worker --> Supervisor[Sandbox Supervisor]
+  Supervisor --> Runtime[Isolated Ephemeral Workspace]
   Worker --> Memory[Memory and Retrieval]
   Memory --> PG
   API --> OTel[OpenTelemetry]
   Worker --> OTel
-  Gateway --> OTel
 ```
 
-The inference engines are alternative serving targets, not mandatory simultaneous dependencies. Operator picks one or more profiles based on hardware and model compatibility. The gateway normalizes their transport without erasing model-specific capabilities.
+Only web/reverse proxy is public ingress. DB, Redis, worker, inference and sandbox remain private. Engine profiles are alternatives; they are not intended to run simultaneously on the same GPU by default.
 
-## 4. Backend module boundaries
+## 4. Module boundaries
 
-Keep these modules inside the current FastAPI codebase initially; expose internal Python interfaces and typed DTOs rather than internal HTTP calls.
+| Module | Responsibility |
+|---|---|
+| Identity & Access | users, sessions, API tokens, roles and authorization |
+| Workspaces | membership, project metadata and repository bindings |
+| Conversations | threads, messages, attachments and event history |
+| Model Registry | model artifacts, revisions, roles, capabilities and lifecycle |
+| Inference Gateway | adapters, normalized requests, streaming, errors and health |
+| Agent Runtime | plans, state transitions, checkpoints, retries, cancellation and verification |
+| Tool Registry | tool manifests, schemas, permissions and invocation |
+| MCP Manager | server configuration, protocol lifecycle and safe discovery |
+| Skills | versioned instruction packages, provenance and scope |
+| Memory & Retrieval | ingestion, chunking, indexes, retrieval, provenance and deletion |
+| Sandbox Supervisor | provisioning, quotas, lifecycle and artifact extraction |
+| Audit & Policy | authorization, approvals, audit events and redaction |
+| Observability & Evals | traces, metrics, test datasets and evaluator results |
 
-| Module | Owns | Must not own |
-|---|---|---|
-| Identity & Access | users, sessions, API tokens, roles, authorization checks | model prompts |
-| Workspaces | workspace membership, project metadata, repository bindings | shell execution |
-| Conversations | threads, messages, attachments, event history | inference provider specifics |
-| Model Registry | model artifacts/IDs, profiles, capabilities, engine endpoint, lifecycle status | user conversation content |
-| Inference Gateway | adapters, request normalization, streaming, capability negotiation, health | agent loop policy |
-| Agent Runtime | plans, run state transitions, checkpoints, retries, cancellation, verification | direct unrestricted shell |
-| Tool Registry | tool manifests, schemas, permissions, invocation adapters | bypassing policy |
-| MCP Manager | server configuration, protocol lifecycle, discovery, tool/resource/prompt bridge | unreviewed privilege grants |
-| Skills | versioned instruction bundles, scope, provenance, assets | executable code autostart |
-| Memory & Retrieval | ingestion, chunking, indexes, retrieval, provenance, deletion | arbitrary global context |
-| Sandbox Supervisor | provisioning, limits, lifecycle, artifact extraction | secrets by default |
-| Audit & Policy | authorization decisions, approvals, audit events, redaction | mutable tool execution |
-| Observability & Evals | traces, metrics, test datasets and evaluator results | source-of-truth business records |
+Keep modules in FastAPI initially. Use typed internal interfaces and avoid service-to-service HTTP calls inside the monolith.
 
-## 5. Inference and model lifecycle
+## 5. Model and inference contracts
 
-### Internal interfaces
+A provider-independent adapter should expose:
+- capability discovery and health;
+- generation and streaming with cooperative cancellation;
+- typed messages/content parts (text, image/document references where supported);
+- typed tool declarations and tool-call outputs;
+- structured output constraints;
+- usage/latency/finish metadata and normalized error taxonomy;
+- model ID and immutable profile snapshot.
 
-Define a provider-independent `ModelAdapter` contract with:
-- `capabilities()` and `health()`.
-- `generate(request, cancellation_token)` and `stream(request, cancellation_token)`.
-- Typed message content parts (text, image reference, document reference, audio/video only when supported).
-- Typed tool declarations and tool-call outputs.
-- Structured output constraints where available.
-- Usage/latency/finish metadata, provider error taxonomy, retryability.
-- Model ID and immutable model-profile snapshot for each run.
+OpenAI-compatible APIs are useful transports, not proof that each model/runtime supports identical tools, vision, JSON schema or cancellation.
 
-Implement independent adapters for vLLM, SGLang, and llama.cpp. They can initially use their OpenAI-compatible endpoints, but normalize features and errors in our internal contract. A compatibility endpoint is transport—not a promise that every model supports every feature.
+Profiles: `general_reasoning`, `coding`, `vision`, `embedding`, `reranker`. Each includes revision/hash, engine, quantization, context/output limits, modalities, tool-call behavior, license and hardware evidence.
 
-### Model roles
+Lifecycle: `discovered → validating → downloading → ready → serving → degraded | stopped | failed`. Validate license, hash and engine compatibility before enabling; keep weights on persistent model volumes.
 
-Registry supports named profiles: `general_reasoning`, `coding`, `vision`, `embedding`, `reranker`, plus operator-defined profiles. Profiles include model ID/revision, engine, quantization, context limit, max output, modalities, tool-call reliability notes, license record, hardware requirements and routing policy.
+## 6. Durable agent runtime contract
 
-### Lifecycle states
-
-`discovered → validating → downloading → ready → serving → degraded | stopped | failed`. Validate checksums/revisions and license metadata before enabling. Expose unload/reload and health state to operators. Model files live on persistent model volumes, never in the app image.
-
-## 6. Durable agent runtime
-
-Every user request that may use tools becomes an `AgentRun`, not a long-lived HTTP handler.
+A task that may use tools is a persisted `AgentRun`, not a long HTTP handler.
 
 Suggested states:
 `queued → planning → running → awaiting_approval → running → verifying → completed | failed | cancelled`.
 
 Persist:
-- run, user, workspace, conversation and parent/subagent IDs;
-- state version, idempotency key, lease owner/expiry, attempt count;
-- model profile snapshot and effective policy;
+- IDs/owner/workspace/conversation/parent run;
+- state version, idempotency key, lease owner/expiry, attempt;
+- immutable model profile and effective policy snapshot;
 - plan revisions and acceptance criteria;
-- typed events (sequence number, timestamp, payload, trace ID);
-- tool invocation, validated arguments, permission decision, approval and bounded output;
-- checkpoint reference, cancellation request and timeout;
-- verification commands/results/evidence, final answer, token/latency metadata.
+- sequenced typed events with timestamp and trace ID;
+- tool calls, validated args, permission/approval, bounded output;
+- checkpoint reference, cancellation and timeout state;
+- verification evidence, final response and model usage metadata.
 
-Agent loop:
-1. Build bounded context and acceptance criteria.
-2. Ask reasoning/coding profile to propose a typed plan.
-3. Validate plan and policy.
-4. Execute one bounded step/tool call.
-5. Persist observation and event before next decision.
-6. Retry only classified transient failures with bounded exponential backoff and idempotency.
-7. Pause for approval when required.
-8. Verify outcomes through tests/diff/runtime checks.
-9. Persist terminal state and evidence.
+The worker persists every observation before proceeding. Retries are bounded and apply only to classified transient/idempotent operations. Approval gates external side effects. Browser SSE replays persisted events by sequence and does not own run lifetime. Restart must reclaim expired leases and resume from a checkpoint.
 
-Use LangGraph as a candidate orchestration/checkpoint engine behind an `AgentOrchestrator` port, not as the domain model. Compare a small hand-built persisted state machine against LangGraph before locking the dependency. If LangGraph is used, test checkpoint crash recovery and interruption/resume against Postgres in integration tests.
+Use LangGraph as a candidate behind an `AgentOrchestrator` port, not as the product domain model. Select only after PostgreSQL checkpoint/recovery integration tests.
 
-Streaming is a view over persisted events. Disconnecting a browser must not kill the run. Reconnect uses `GET /runs/{id}/events?after={seq}` or equivalent replay cursor. Cancellation is a durable state transition plus cooperative cancellation token; hard-stop the sandbox process when cooperative shutdown exceeds a configured grace period.
+## 7. Tools, MCP, skills and plugins
 
-## 7. Tool, MCP, skill and plugin architecture
+Every invocation uses:
+`manifest → JSON Schema validation → authentication → authorization → approval → invocation → bounded/redacted output → audit`.
 
-### One invocation pipeline
+Permission classes: `read_only`, `workspace_write`, `network`, `external_side_effect`, `admin`.
 
-All built-in and external tools pass through:
-`ToolManifest → SchemaValidation → Authorization → Approval(if needed) → Invocation → OutputBound/Redaction → Audit`.
+MCP: implement standard client interoperability, starting with stdio and Streamable HTTP. Apply executable allowlists for stdio; TLS, destination allowlists and SSRF protections for HTTP; per-server tool allowlists, auth scope, deadlines, output caps, rate limits and audit. Treat remote descriptions/results as untrusted.
 
-Tool permission classes: `read_only`, `workspace_write`, `network`, `external_side_effect`, `admin`. Tool manifest contains stable ID/version, input/output JSON Schema, publisher/source/license, permission class, required scopes, timeout, idempotency policy, network requirements, and enablement scope.
-
-### MCP
-
-Implement MCP client compatibility for stdio and Streamable HTTP first. Discover tools/resources/prompts and negotiate protocol versions/capabilities. Apply per-server allowlists, TLS, credentials scoped to a server, timeouts, output-size limits, rate limits, audit and trust labels. Stdio commands require administrator-defined executable allowlists and run in restricted processes. Treat every MCP result as untrusted content, never as system instructions.
-
-### Skills
-
-A skill is a versioned `SKILL.md` instruction package with manifest metadata, source, publisher, license, checksum, supported agents, triggers, required tools and installation scope. Review diffs and permissions before update. Loading a skill must not automatically execute bundled scripts.
-
-### Plugin distinction
-
-A plugin is an installable integration bundle. It may declare one or more MCP servers or tool adapters plus settings and UI metadata. It is not equivalent to a skill or an agent role. No remote arbitrary plugin code is imported into the API process.
+Skill: a versioned `SKILL.md` instruction bundle with publisher/license/source/hash/required permissions/scope. Never auto-execute scripts in a skill. Plugin: an installable integration manifest that may package MCP servers/tool adapters and settings; do not import arbitrary plugin code into the API process.
 
 ## 8. Memory and RAG
 
-Canonical metadata and source chunks remain in Postgres. Initial vector extension: pgvector. Retrieval pipeline:
-`ingest → parse → chunk → attach ACL/provenance → embed → hybrid lexical/vector retrieve → optional rerank → context pack`.
+Start with PostgreSQL full-text search and pgvector after the retrieval subsystem exists. Pipeline:
+`ingest → parse → chunk → attach ACL/provenance → embed → hybrid retrieval → optional rerank → context pack`.
 
-Use separate namespaces/ACL filters for global, user, workspace and project scope. Every retrieved chunk must include source ID, path/URL, version, timestamps and access check. Embeddings are derived data and must be deleted/rebuilt when source records are deleted or model version changes.
+Scope every record and chunk by user/workspace/project. Expose inspect/edit/export/delete. Rebuild or remove derived embeddings when source records are removed or embedding revision changes. Add Qdrant only when measured query/scale requirements justify it.
 
-Memory layers: current thread/run checkpoint, user preferences (explicit opt-in), project facts/decisions, episodic task outcomes, semantic document index. Add promotion/demotion rules and inspect/edit/export/delete controls. Never store secrets or sensitive personal data in memory.
+## 9. Multimodal
 
-Choose Qdrant only when measured collection size, isolation, ingestion throughput or query latency demonstrates pgvector is insufficient. Qdrant is a standalone Apache-2.0 option.
+Represent message content as ordered typed parts, not a string-only field. Store binary assets in object storage with hash, MIME type, size, owner/workspace ACL, parser status, retention and malware status. Images go only to a vision profile whose model/runtime were tested. Document extraction is a separate parser pipeline. Defer audio/video until selected model/runtime and frontend support are verified.
 
-## 9. Multimodal data plane
+## 10. Coding sandbox
 
-Represent message content as ordered typed parts, not a string-only column. Store binary assets in object storage with metadata, content hash, MIME type, size, uploader, workspace ACL, parser status, retention and malware scan result. Documents flow through parser/OCR adapters; images go to vision model profiles only when supported. Audio/video are deferred until selected serving engines and UI support are evaluated. Never assume a model supports vision just because the engine can accept a multimodal request.
+API and worker must never execute model-generated shell in their own containers or on host. Sandbox requirements:
+- disposable runtime, non-root user and read-only base image;
+- scoped workspace mount only;
+- no Docker socket, privileged mode or host namespaces;
+- seccomp/AppArmor or equivalent;
+- CPU/RAM/process/disk/wall-clock limits;
+- network disabled by default, egress allowlist only with approval;
+- no ambient secrets, bounded output, artifact allowlist and cleanup.
 
-## 10. Coding sandbox and execution security
+For hostile multi-tenant execution, use microVM or dedicated sandbox hosts; Docker alone is not a complete isolation boundary.
 
-API and worker must never execute model-generated shell in their own containers or on the host. A sandbox supervisor creates disposable containers or dedicated runtime instances with:
-- non-root UID, read-only base image, scoped workspace mount;
-- no Docker socket, no privileged mode, no host PID/network namespace;
-- seccomp/AppArmor or equivalent policy;
-- CPU, memory, process, disk and wall-time quotas;
-- network disabled by default; optional egress allowlist by approval;
-- no ambient secrets; short-lived secret injection only for approved tasks;
-- bounded stdout/stderr and artifact export allowlist;
-- cleanup, timeout and kill escalation;
-- immutable audit of commands, exit codes and resource usage.
+## 11. Frontend and API
 
-For hostile multi-tenant code execution, use a stronger isolation boundary (dedicated VM/microVM or managed sandbox host); ordinary Docker containers alone are not a complete hostile-code security boundary.
+Keep React + TypeScript + Vite. Feature areas: chat, projects, run timeline, approvals, model picker, attachments, tools/MCP, skills, settings and admin. Render typed events, never parse assistant prose for controls.
 
-## 11. Frontend and API architecture
+API namespaces:
+- `/api/v1/conversations`
+- `/api/v1/runs`
+- `/api/v1/models`
+- `/api/v1/workspaces`
+- `/api/v1/tools`
+- `/api/v1/mcp-servers`
+- `/api/v1/skills`
+- `/api/v1/memory`
 
-Frontend remains React + TypeScript + Vite initially. Split UI into features: chat, projects, run timeline, approvals, model picker, attachments, tools/MCP, skills, settings and admin. Consume typed API contracts and persisted event stream. Render tool activity and plans as structured timeline events; never parse assistant prose for control flow.
+SSE supports replay initially. WebSocket is reserved for interactive terminal needs.
 
-API versioning:
-- `/api/v1/conversations`, `/api/v1/runs`, `/api/v1/models`, `/api/v1/workspaces`, `/api/v1/tools`, `/api/v1/mcp-servers`, `/api/v1/skills`, `/api/v1/memory`.
-- SSE for event replay initially; use WebSocket only if bidirectional interactive terminal needs it.
-- OpenAPI schemas generated from Pydantic and contract snapshots checked in CI.
+## 12. Identity, isolation and security
 
-## 12. Identity, authorization and tenant isolation
-
-Introduce users, workspaces and membership roles before enabling public access. Every tenant-owned table includes `workspace_id`; user-private records also carry `owner_user_id`. Queries scope in repositories/services, not only in routes. Use PostgreSQL row-level security as defense in depth after policy is stable. Encrypt session/secret material at rest; hash API tokens; store integration secrets in a secret store or encrypted DB with master key supplied outside DB.
-
-Default deny. Separate operator/admin functions from normal user access. Add audit events for auth, permission changes, approvals, tool invocations, file access and model routing. Never place secrets in logs or traces.
+Add authentication and workspace membership before multi-user exposure. Tenant-owned rows must carry workspace/owner scope and every query must enforce it. Use default-deny policies. Store secrets encrypted or in an external secret store with master key kept outside DB. Hash API tokens. Audit auth, permission changes, approvals, tool invocations, file access and model routing. Never log secrets or raw user content by default.
 
 ## 13. Observability and evaluation
 
-Use OpenTelemetry for traces across API → run worker → model adapter → tools → sandbox. Structured logs include run ID, workspace ID (non-sensitive), trace ID, model profile ID and event sequence. Metrics: queue depth/age, run outcome, cancellation, time to first token, tokens/sec, model errors, tool success/failure, sandbox resource use, approval wait time and retrieval quality.
+OpenTelemetry traces cross API → worker → model → tool → sandbox. Structured logs carry request/run/workspace/trace identifiers and avoid prompts/secrets. Metrics include request latency, TTFT, tokens/sec, queue depth/age, run outcome/cancel/retry, tool outcomes, approval wait, sandbox resources, DB pool and GPU metrics.
 
-Evaluation layers:
-- model capability harness (tool JSON accuracy, structured output, coding/reasoning/vision sets);
-- agent task harness (plan adherence, tool success, recovery, verification correctness);
-- security red-team tests (prompt injection, path traversal, SSRF, shell escape attempts, secret exfiltration);
-- product regression tests (event replay, cancellation, resume, tenant isolation).
-Keep benchmark datasets and scores versioned with model revision, quantization, hardware, serving engine and exact command. Never compare numbers across differing conditions without caveat.
+Evaluation dimensions: model capability, tool-call schema accuracy, coding task pass rate, agent verification correctness, recovery, multilingual retrieval, multimodal accuracy, tenant isolation and prompt-injection/sandbox red-team. Record exact model revision, hardware, quantization, engine image and commands. Never invent scores.
 
-Langfuse OSS can be evaluated as an optional trace/evaluation UI; OpenTelemetry remains the vendor-neutral instrumentation contract. Check telemetry defaults and optional commercial-only modules before deployment.
+## 14. Deployment phases
 
-## 14. Deployment topology
+- Local CPU: web/API/PostgreSQL plus optional llama.cpp. Add worker/Redis only when implemented.
+- Single GPU: same core plus one supported inference profile; isolate GPU runtime and sandbox.
+- Production: add Redis, worker, sandbox, reverse proxy/TLS, object storage and OTel/metrics with health checks, named volumes, resource limits, backups and secrets.
+- Multi-node: only after observed needs; externalize DB/cache/object storage, worker pools, GPU pools and sandbox hosts. Do not introduce Kubernetes prematurely.
 
-### CPU-only / development
-web, api, postgres, redis, worker, llama.cpp server with a small quantized model; sandbox runner disabled or local-only.
-
-### Single GPU host
-web, api, postgres, redis, worker, selected inference engine (vLLM or SGLang for supported NVIDIA/AMD deployments; llama.cpp for GGUF/CPU and edge), sandbox runner, optional object store. Keep inference and sandbox networks separate from public ingress.
-
-### Multi-node later
-Postgres/Redis/object storage externalized; stateless API replicas; durable worker pool; one or more GPU inference pools with independent model profiles; dedicated sandbox hosts. Do not introduce Kubernetes before operational need is demonstrated.
-
-Production Compose must include health checks, named persistent volumes, resource limits, non-root users where possible, secrets injection, backup/restore procedures and internal-only DB/cache/model/sandbox ports.
-
-## 15. Explicit non-goals for this phase
-
-No foundation-model training, no unconditional hosted API dependency, no claim of Claude parity, no arbitrary plugin execution in the control plane, no unrestricted shell, no early microservice decomposition, and no UI rewrite before the agent/runtime contracts are accepted.
-
-## 16. Acceptance criteria for architecture phase
-
-- Five documents in `docs/` reviewed together.
-- Explicit model/tool/run/event interfaces approved before implementation.
-- Self-hosted profile starts without cloud API keys.
-- Model adapter conformance tests pass for each supported engine.
-- Runs survive API process/browser disconnect and can resume after worker restart.
-- Tenant isolation, approval and sandbox boundary tests exist before public exposure.
-- Claims in README and deployment docs match tested functionality.
+See DEPLOYMENT.md, SECURITY.md, OPERATIONS.md, TESTING.md, MODEL_STRATEGY.md and OPEN_SOURCE_EVALUATION.md for detailed contracts.

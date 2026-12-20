@@ -3,16 +3,16 @@
 **Role:** FastAPI domain modules, durable task execution, model gateway and tool orchestration  
 **Previous milestone:** Runtime/tool/MCP/skills/memory architecture docs delivered.  
 **Current cycle:** CYCLE-02 — Persistence + Durable Agent Vertical Slice  
-**Status:** IMPLEMENTED_UNVERIFIED
+**Status:** IMPLEMENTED_UNVERIFIED — runtime fixes committed; PostgreSQL/Windows validation remains BLOCKED
 
 ## Implemented source scope
 
-1. Added `AgentRun`, `RunEvent` and `RunCheckpoint` SQLAlchemy models with UUID identifiers, timestamps, state version, idempotency key, lease fields, cancellation timestamp and unique per-run sequence constraints.
-2. Added Alembic configuration, async environment and additive baseline migration. `create_all(checkfirst=True)` creates missing metadata tables; downgrade drops only the three runtime tables and deliberately retains conversations/knowledge.
+1. Added `AgentRun`, `RunEvent` and `RunCheckpoint` SQLAlchemy models with UUID identifiers, timestamps, state version, canonical request digest + idempotency key, lease fields, cancellation timestamp and unique per-run sequence constraints.
+2. Added an explicit Alembic migration with DDL for only the three Agent Runtime tables. It no longer calls `Base.metadata.create_all` across shared metadata; downgrade touches only runtime-owned tables. Existing schema adoption is manual and requires inspection.
 3. Removed schema creation from API startup. Migration is explicit and must run before serving API traffic.
-4. Added a DB-polled, API-lifespan worker. It claims queued or lease-expired work, persists lifecycle events, and can recover a run after process restart once the prior lease expires. HTTP/browser disconnect does not cancel the worker task.
+4. Added a DB-polled, API-lifespan worker. It claims queued or lease-expired work, persists lifecycle events, records worker interruption, and reclaims the deterministic side-effect-free tool after lease expiry. HTTP/browser disconnect does not cancel the worker task.
 5. Added a fixed typed registry with one deterministic read-only `math.add` tool. Unknown tools, extra keys and invalid values are rejected before invocation. No shell, filesystem, Docker socket, arbitrary Python or hosted LLM is available on this path.
-6. Added `POST /api/v1/runs`, `GET /api/v1/runs/{id}`, ordered cursor replay at `GET /api/v1/runs/{id}/events?after=0&limit=100`, and cooperative `POST /api/v1/runs/{id}/cancel`.
+6. Added `POST /api/v1/runs`, `GET /api/v1/runs/{id}`, ordered cursor replay at `GET /api/v1/runs/{id}/events?after=0&limit=100`, and cooperative `POST /api/v1/runs/{id}/cancel`. Idempotency retries must match the canonical request digest; different payloads return HTTP 409.
 7. Added unit and SQLite persistence tests under root `tests/`. Added Alembic resources to backend image.
 8. Preserved A2 inference validation/settings, existing conversation/SSE behavior, A4 frontend/Figma work, A5 knowledge models and A6 Compose ownership.
 
@@ -58,7 +58,7 @@ No files deleted. No frontend or Compose files changed.
 ## Remaining work and integration dependencies
 
 - Run tests and migrations against Docker Desktop PostgreSQL; validate clean and existing databases.
-- Add Postgres tests for row-lock concurrency, event sequence contention, lease recovery after real process termination and cancellation races.
+- Run PostgreSQL tests for row-lock concurrency, event sequence contention, lease recovery after real process termination and cancellation races; these remain unverified in this environment.
 - Add authentication and workspace/tenant authorization before exposing run APIs beyond a trusted local instance.
 - The worker currently runs one poller per API process; horizontal execution is lease-coordinated but not yet production-hardened. There is no heartbeat; current deterministic tool timeout (5s) is below default lease (30s).
 - SSE tail/fanout, approval, pause/resume, deadlines, retention and tool invocation audit tables remain future scope.
@@ -67,5 +67,5 @@ No files deleted. No frontend or Compose files changed.
 - Agent 01 should reconcile runtime docs/traceability against the actual code and unverified tests.
 - No changes were made to A2 provider implementation or A5 knowledge schema.
 
-**Implementation commit SHA:** `386cec0816abdfa6fc6e92fa809ee58306a7350b` (present on `origin/main`).
-**Final status commit SHA:** recorded in the final delivery response; status-only follow-up commit.
+**Initial implementation commit SHA:** `386cec0816abdfa6fc6e92fa809ee58306a7350b`.
+**CYCLE-02 integration hardening commit:** see final delivery report.

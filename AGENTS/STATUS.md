@@ -13,7 +13,7 @@
 |---|---|---|---|
 | A1 CTO | Source traceability, architecture alignment, cross-agent contracts, roadmap | IMPLEMENTED_UNVERIFIED | Docs updated; no local commands/tests available |
 | A2 Model | Lightweight local inference, mock/local split, bounded provider behavior | IMPLEMENTED_UNVERIFIED | Provider tests/config/demo mock source added; Compose mode wiring, CPU/GGUF and runtime test remain A6/owner dependencies |
-| A3 Backend | Alembic + durable AgentRun/event/replay/cancel slice | IMPLEMENTED_UNVERIFIED | Source slice committed; Postgres/Docker/API tests still need execution; A4 UI integration remains coordinated follow-up |
+| A3 Backend | Alembic + durable AgentRun/event/replay/cancel slice | IMPLEMENTED_UNVERIFIED | Digest-bound idempotency, interruption recovery and runtime-owned DDL migration committed; PostgreSQL execution remains blocked; A4 UI integration remains follow-up |
 | A4 Frontend | UI/UX and Figma delivery | IMPLEMENTED_UNVERIFIED | Owner says A4 CYCLE-02 complete; preserve all frontend/Figma work; build/browser evidence unavailable in this review |
 | A5 Memory | Safe text ingestion, scope-aware CRUD and lexical retrieval | IMPLEMENTED_UNVERIFIED | Service, parser/path normalization and chunk boundary fixes committed; tests added in tests/memory and tests/files. Pytest suite not executed. No authenticated ACL/vector persistence. |
 | A6 DevOps/QA | Windows PowerShell runner, lightweight Compose profiles, test/security evidence | IN_PROGRESS | Compose must wire mock/local config; Docker Desktop verification remains outstanding |
@@ -24,8 +24,8 @@
 2. A2 has added bounded provider concurrency/deadlines, typed local-provider errors, strict SSE parsing, deterministic mock/local selection and explicit demo labelling. These are source changes, not executed evidence.
 3. Compose default graph contains db/api/web. llama.cpp is under cpu profile; model filename is a placeholder. A2 reports Compose mode wiring remains pending A6. vLLM/SGLang/Ollama are optional alternatives.
 4. /health/ready in backend/app/main.py checks PostgreSQL only. It does not prove inference is reachable.
-5. API startup no longer creates tables implicitly; Alembic config and an additive create-missing-tables migration now exist. Upgrade behavior is not yet verified against Docker Desktop PostgreSQL.
-6. Conversation and Message still have no owner/workspace keys or auth boundary. Existing chat remains request-bound. A separate local durable AgentRun/event/replay/cancel path is now present, but its runtime behavior is unverified.
+5. API startup no longer creates tables implicitly; explicit Agent Runtime DDL migration exists and does not mutate other agents' model metadata. Empty/existing DB migration remains unverified.
+6. Conversation and Message still have no owner/workspace keys or auth boundary. Existing chat remains request-bound. A separate local durable AgentRun/event/replay/cancel path is now present with digest-bound idempotency and recoverable worker interruption; runtime behavior remains unverified.
 7. Provider interface emits text strings only. Tool calls, vision parts, embeddings, standardized cancellation and capability negotiation are not present in the inspected adapter contract.
 8. A5 completed scoped source/chunk operations and lexical search in `backend/app/knowledge/service.py`; ingestion is idempotent on scope+SHA-256 and caller-transaction-owned. New memory/file tests are source-only evidence and remain IMPLEMENTED_UNVERIFIED. Extraction now normalizes Windows separators and emits actual newline/tab delimiters; chunking uses actual newline boundaries. Vector values are not persisted and scope IDs do not authorize a user.
 9. Existing tests under backend/tests/ are legacy placement. D-004/D-016 require all maintained tests, fixtures, overrides and test instructions under root tests/. A1 did not move another owner's files.
@@ -33,7 +33,7 @@
 
 ## Agent 03 CYCLE-02 source delivery
 
-A3 added persisted AgentRun, ordered RunEvent and RunCheckpoint models; an idempotent create-run API; a leased DB-polled worker; validated read-only math.add tool; status/event replay/cancel endpoints; and an Alembic migration. Existing chat/SSE and A4 frontend were left unchanged. This first slice is local single-user only because authentication/workspace ACLs do not yet exist. Dockerfile now includes Alembic config and migrations. Source status is IMPLEMENTED_UNVERIFIED: no local shell, pytest, Ruff, Alembic/PostgreSQL or Docker command was executable from this GitHub-only environment.
+A3 added persisted AgentRun, ordered RunEvent and RunCheckpoint models; a digest-bound idempotent create-run API; a leased DB-polled worker with recoverable interruption; validated read-only math.add tool; status/event replay/cancel endpoints; and an explicit Agent Runtime DDL migration. Existing chat/SSE and A4 frontend were left unchanged. This first slice is local single-user only because authentication/workspace ACLs do not yet exist. Dockerfile now includes Alembic config and migrations. Source status is IMPLEMENTED_UNVERIFIED: no local shell, pytest, Ruff, Alembic/PostgreSQL or Docker command was executable from this GitHub-only environment.
 
 Changed A3 paths: backend/app/agent_models.py, agent_runtime.py, agent_tools.py, agent_worker.py, schemas_runs.py, routers/runs.py, backend/app/main.py, backend/app/config.py, backend/requirements.txt, backend/Dockerfile, backend/alembic.ini, backend/migrations/**, tests/conftest.py, tests/backend/**, tests/migrations/**, docs/AGENT_RUNTIME.md, AGENTS/AGENT-03.md and AGENTS/STATUS.md.
 

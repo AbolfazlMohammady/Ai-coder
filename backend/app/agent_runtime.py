@@ -1,4 +1,4 @@
-"""Persistence helpers and state transitions for durable agent runs."""
+"""Database-backed lifecycle operations for the local agent runtime."""
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_models import AgentRun, RunCheckpoint, RunEvent
 
 TERMINAL_STATES = frozenset({"completed", "failed", "cancelled"})
+ACTIVE_STATES = frozenset({"planning", "running", "verifying"})
 ALLOWED_TRANSITIONS = {
     "queued": {"planning", "cancelled", "failed"},
     "planning": {"running", "cancelled", "failed"},
@@ -20,7 +21,7 @@ ALLOWED_TRANSITIONS = {
 
 
 class InvalidRunTransition(ValueError):
-    pass
+    """Raised when a run attempts an invalid lifecycle transition."""
 
 
 def utcnow() -> datetime:
@@ -30,7 +31,7 @@ def utcnow() -> datetime:
 async def append_event(
     session: AsyncSession, run: AgentRun, event_type: str, payload: dict | None = None
 ) -> RunEvent:
-    """Allocate event sequence under the caller's row lock and transaction."""
+    """Append an event while the caller owns the run row lock."""
     run.next_event_sequence += 1
     event = RunEvent(
         run_id=run.id,
@@ -56,13 +57,15 @@ async def transition(
         run.completed_at = utcnow()
         run.lease_owner = None
         run.lease_expires_at = None
-    await append_event(
-        session, run, event_type, {"status": next_status, **(payload or {})}
-    )
+    await append_event(session, run, event_type, {"status": next_status, **(payload or {})})
+
+
+async def lock_run(session: AsyncSession, run_id: uuid.UUID) -> AgentRun | None:
+    return await session.scalar(select(AgentRun).where(AgentRun.id == run_id).with_for_update())
 
 
 async def request_cancel(session: AsyncSession, run_id: uuid.UUID) -> AgentRun | None:
-    run = await session.scalar(select(AgentRun).where(AgentRun.id == run_id).with_for_update())
+    run = await lock_run(session, run_id)
     if run is None:
         return None
     if run.status in TERMINAL_STATES:
@@ -79,7 +82,7 @@ async def save_checkpoint(
 ) -> RunCheckpoint:
     checkpoint = RunCheckpoint(
         run_id=run.id,
-        sequence=run.next_event_sequence,
+        sequence=run.next_event_sequence + 1,
         kind=kind,
         schema_version=1,
         state=state,
@@ -96,7 +99,7 @@ async def claim_next_run(session: AsyncSession, worker_id: str, lease_seconds: i
         .where(
             (AgentRun.status == "queued")
             | (
-                (AgentRun.status.in_({"planning", "running", "verifying"}))
+                AgentRun.status.in_(ACTIVE_STATES)
                 & (AgentRun.lease_expires_at.is_not(None))
                 & (AgentRun.lease_expires_at < now)
             )
@@ -112,12 +115,12 @@ async def claim_next_run(session: AsyncSession, worker_id: str, lease_seconds: i
     run.lease_owner = worker_id
     run.lease_expires_at = now + timedelta(seconds=lease_seconds)
     run.updated_at = now
-    if run.status == "queued":
-        await transition(session, run, "planning", "run.started")
-    else:
-        await append_event(session, run, "run.recovered", {"previous_status": run.status})
     if recovered:
-        # Resume is deliberately limited to the deterministic, idempotent built-in tool.
+        previous_status = run.status
+        # The registered initial tool is deterministic and side-effect-free.
         run.status = "planning"
         run.status_version += 1
+        await append_event(session, run, "run.recovered", {"previous_status": previous_status})
+    else:
+        await transition(session, run, "planning", "run.started")
     return run

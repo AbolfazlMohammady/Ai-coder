@@ -1,7 +1,7 @@
-"""Durable, database-backed agent run records.
+"""Durable Agent Run, event and checkpoint records.
 
-The initial runtime is intentionally single-user/local-development only. Authentication
-and workspace authorization must be added before exposing these APIs to multiple users.
+Runs are local single-user functionality until authentication and workspace
+authorization are implemented. The digest binds an idempotency key to a request.
 """
 import uuid
 from datetime import datetime
@@ -19,7 +19,6 @@ class AgentRun(Base):
         Index("ix_agent_runs_lease_expiry", "lease_expires_at"),
         UniqueConstraint("idempotency_key", name="uq_agent_runs_idempotency_key"),
     )
-
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="queued")
     goal: Mapped[str] = mapped_column(String(4000), nullable=False)
@@ -30,6 +29,7 @@ class AgentRun(Base):
     error_code: Mapped[str | None] = mapped_column(String(80))
     error_message: Mapped[str | None] = mapped_column(String(500))
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     status_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     next_event_sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     lease_owner: Mapped[str | None] = mapped_column(String(64))
@@ -47,7 +47,6 @@ class RunEvent(Base):
         UniqueConstraint("run_id", "sequence", name="uq_run_events_run_sequence"),
         Index("ix_run_events_run_sequence", "run_id", "sequence"),
     )
-
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False)
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -62,7 +61,6 @@ class RunCheckpoint(Base):
         UniqueConstraint("run_id", "sequence", name="uq_run_checkpoints_run_sequence"),
         Index("ix_run_checkpoints_run_sequence", "run_id", "sequence"),
     )
-
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False)
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)

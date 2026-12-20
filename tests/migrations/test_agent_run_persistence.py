@@ -20,6 +20,7 @@ def test_agent_run_events_and_checkpoint_persist_with_ordered_sequences():
             goal="Add two values",
             tool_name="math.add",
             tool_input={"a": 10, "b": 32},
+            request_digest="d" * 64,
             idempotency_key="test-key-0001",
             status="queued",
         )
@@ -46,8 +47,7 @@ def test_agent_run_events_and_checkpoint_persist_with_ordered_sequences():
         checkpoint = session.scalar(
             select(RunCheckpoint).where(RunCheckpoint.run_id == run.id)
         )
-        assert checkpoint is not None
-        assert checkpoint.state == {"phase": "planning"}
+        assert checkpoint is not None and checkpoint.state == {"phase": "planning"}
 
 
 def test_idempotency_key_is_unique():
@@ -58,6 +58,7 @@ def test_idempotency_key_is_unique():
             "goal": "Test idempotency",
             "tool_name": "math.add",
             "tool_input": {"a": 1, "b": 2},
+            "request_digest": "a" * 64,
             "idempotency_key": "same-key-0001",
             "status": "queued",
         }

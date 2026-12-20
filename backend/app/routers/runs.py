@@ -1,4 +1,6 @@
-"""Durable agent run submission, status, event replay and cancellation APIs."""
+"""Durable run API; local-only until authentication exists."""
+import hashlib
+import json
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -15,6 +17,16 @@ from app.schemas_runs import RunCreate, RunEventOut, RunOut
 router = APIRouter(prefix="/api/v1/runs", tags=["agent-runs"])
 
 
+def request_digest(goal: str, tool_name: str, tool_input: dict) -> str:
+    canonical = json.dumps(
+        {"goal": goal, "tool_name": tool_name, "tool_input": tool_input},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 @router.post("", response_model=RunOut, status_code=202)
 async def create_run(
     payload: RunCreate,
@@ -26,16 +38,24 @@ async def create_run(
     except ToolValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    normalized_input = validated.model_dump(mode="json")
+    digest = request_digest(payload.goal, payload.tool_name, normalized_input)
     existing = await session.scalar(
         select(AgentRun).where(AgentRun.idempotency_key == idempotency_key)
     )
     if existing is not None:
+        if existing.request_digest != digest:
+            raise HTTPException(
+                status_code=409,
+                detail="Idempotency-Key was already used with a different request payload.",
+            )
         return existing
 
     run = AgentRun(
         goal=payload.goal,
         tool_name=payload.tool_name,
-        tool_input=validated.model_dump(mode="json"),
+        tool_input=normalized_input,
+        request_digest=digest,
         idempotency_key=idempotency_key,
         status="queued",
     )
@@ -51,6 +71,11 @@ async def create_run(
         )
         if existing is None:
             raise
+        if existing.request_digest != digest:
+            raise HTTPException(
+                status_code=409,
+                detail="Idempotency-Key was already used with a different request payload.",
+            )
         return existing
     await session.refresh(run)
     return run

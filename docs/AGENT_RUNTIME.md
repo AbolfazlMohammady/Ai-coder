@@ -9,13 +9,13 @@
 The first durable vertical slice is now present in source:
 
 - SQLAlchemy persistence: `AgentRun`, `RunEvent`, and `RunCheckpoint`, including idempotency, state version, leases, cancellation timestamp, and unique per-run sequence constraints.
-- Alembic is the explicit schema lifecycle. API startup no longer calls `Base.metadata.create_all`. The initial additive migration creates missing metadata tables and does not drop existing conversation or knowledge tables.
+- Alembic is the explicit schema lifecycle. API startup no longer calls `Base.metadata.create_all`. The explicit migration creates only Agent Runtime tables and does not call `Base.metadata.create_all` across metadata owned by other agents. Adoption of an existing schema is manual: inspect required tables/columns and only then use Alembic stamp.
 - A DB-polled worker runs independently of the HTTP/browser request. It claims queued or lease-expired runs, records lifecycle events, and reclaims an abandoned run after lease expiry.
 - One typed, fixed, read-only built-in tool is enabled: `math.add`. Input is validated with Pydantic before dispatch; unknown tools and extra fields are rejected. No shell, host filesystem, arbitrary Python, Docker socket or remote LLM is available on this path.
 - APIs: `POST /api/v1/runs`, `GET /api/v1/runs/{id}`, `GET /api/v1/runs/{id}/events?after=0&limit=100`, and `POST /api/v1/runs/{id}/cancel`.
 - Tests for tool validation, terminal-state behavior, persistence, event ordering, checkpoint storage and idempotency are under root `tests/backend/` and `tests/migrations/`.
 
-The first slice is intentionally local and single-user. Run APIs have no authentication or tenant authorization and must not be exposed to untrusted networks. Worker lease recovery and PostgreSQL migration behavior are not runtime-verified yet. The initial worker has no heartbeat; the current deterministic tool has a five-second timeout and the default lease is thirty seconds. Streaming event tailing, approvals, pause/resume, deadlines, retention, sandbox execution and a complete ToolInvocation audit table remain future work.
+The first slice is intentionally local and single-user. Reusing an idempotency key with a different normalized request body returns HTTP 409. Run APIs have no authentication or tenant authorization and must not be exposed to untrusted networks. Worker lease recovery and PostgreSQL migration behavior are not runtime-verified yet. A worker interruption is persisted and the first deterministic side-effect-free tool can be replayed after lease expiry. The initial worker has no heartbeat; the current deterministic tool has a five-second timeout and the default lease is thirty seconds. Streaming event tailing, approvals, pause/resume, deadlines, retention, sandbox execution and a complete ToolInvocation audit table remain future work.
 
 Migration commands:
 

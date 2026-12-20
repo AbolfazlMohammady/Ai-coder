@@ -58,6 +58,8 @@ class Settings(BaseSettings):
         parsed = urlparse(value)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             raise ValueError("LLM_BASE_URL must be an absolute HTTP(S) URL.")
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError("LLM_BASE_URL must not contain credentials, query parameters or fragments.")
         hostname = parsed.hostname.rstrip(".").lower()
         service_names = {"llama-cpp", "vllm", "sglang", "ollama", "localhost"}
         try:
@@ -74,6 +76,23 @@ class Settings(BaseSettings):
                 "internal inference service. Public hosted endpoints are disabled."
             )
         return value.rstrip("/")
+
+    @field_validator("llm_model")
+    @classmethod
+    def validate_model_id(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized or len(normalized) > 256:
+            raise ValueError("LLM_MODEL must contain 1 to 256 characters.")
+        if any(ord(char) < 32 or ord(char) == 127 for char in normalized):
+            raise ValueError("LLM_MODEL must not contain control characters.")
+        return normalized
+
+    @field_validator("llm_api_key")
+    @classmethod
+    def validate_local_api_key(cls, value: str) -> str:
+        if not value or len(value) > 1024 or any(char in value for char in "\r\n"):
+            raise ValueError("LLM_API_KEY must be a non-empty single-line value.")
+        return value
 
     @model_validator(mode="after")
     def validate_inference_configuration(self) -> "Settings":

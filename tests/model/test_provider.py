@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 
 import httpx
 import pytest
@@ -20,6 +19,7 @@ def make_provider(monkeypatch: pytest.MonkeyPatch, handler):
 
     monkeypatch.setattr(openai_compatible.settings, "llm_base_url", "http://runtime:8000/v1")
     monkeypatch.setattr(openai_compatible.settings, "llm_model", "small-local-test")
+    monkeypatch.setattr(openai_compatible.settings, "inference_backend", "openai-compatible")
     monkeypatch.setattr(openai_compatible.settings, "llm_api_key", "local-test-token")
     monkeypatch.setattr(openai_compatible.settings, "llm_timeout_seconds", 2.0)
     monkeypatch.setattr(openai_compatible.settings, "llm_connect_timeout_seconds", 0.2)
@@ -36,21 +36,18 @@ def make_provider(monkeypatch: pytest.MonkeyPatch, handler):
 
 
 @pytest.mark.asyncio
-async def test_health_requires_success_status(monkeypatch):
+async def test_health_reports_provider_availability_separately_from_model_readiness(monkeypatch):
     async def handler(request):
-        return httpx.Response(401)
-
-    provider = make_provider(monkeypatch, handler)
-    assert await provider.health() is False
-
-
-@pytest.mark.asyncio
-async def test_health_accepts_success_status(monkeypatch):
-    async def handler(request):
-        return httpx.Response(200, json={"data": []})
+        return httpx.Response(200, json={"data": [{"id": "small-local-test"}]})
 
     provider = make_provider(monkeypatch, handler)
     assert await provider.health() is True
+    status = await provider.health_status()
+    assert status.provider_available is True
+    assert status.model_catalog_match is True
+    assert status.model_load_state == "unknown"
+    assert status.model_loaded is False
+    assert status.ready is False
 
 
 @pytest.mark.asyncio
@@ -136,13 +133,9 @@ async def test_concurrency_is_bounded_and_cancel_releases_slot(monkeypatch):
         return httpx.Response(200, text="data: [DONE]\n\n")
 
     provider = make_provider(monkeypatch, handler)
-    first = asyncio.create_task(
-        _consume(provider, [{"role": "user", "content": "one"}])
-    )
+    first = asyncio.create_task(_consume(provider, [{"role": "user", "content": "one"}]))
     await asyncio.sleep(0)
-    second = asyncio.create_task(
-        _consume(provider, [{"role": "user", "content": "two"}])
-    )
+    second = asyncio.create_task(_consume(provider, [{"role": "user", "content": "two"}]))
     await asyncio.sleep(0.02)
     assert peak == 1
     first.cancel()
@@ -153,5 +146,87 @@ async def test_concurrency_is_bounded_and_cancel_releases_slot(monkeypatch):
     assert peak == 1
 
 
+
+@pytest.mark.asyncio
+async def test_queue_wait_is_bounded_and_reports_overload(monkeypatch):
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handler(request):
+        entered.set()
+        await release.wait()
+        return httpx.Response(200, text="data: [DONE]\n\n")
+
+    provider = make_provider(monkeypatch, handler)
+    provider.overall_timeout = 0.03
+    first = asyncio.create_task(_consume(provider, [{"role": "user", "content": "first"}]))
+    await entered.wait()
+
+    with pytest.raises(ProviderUnavailableError) as error:
+        await _consume(provider, [{"role": "user", "content": "second"}])
+
+    assert error.value.code == "inference_overloaded"
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+
+
+@pytest.mark.asyncio
+async def test_generation_smoke_test_executes_real_stream_and_discards_output(monkeypatch):
+    requests = []
+
+    async def handler(request):
+        requests.append(request)
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "small-local-test"}]})
+        if request.url.path == "/v1/chat/completions":
+            return httpx.Response(
+                200,
+                text=(
+                    'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n'
+                    "data: [DONE]\n\n"
+                ),
+                headers={"content-type": "text/event-stream"},
+            )
+        return httpx.Response(404)
+
+    provider = make_provider(monkeypatch, handler)
+    from app.providers import openai_compatible
+
+    monkeypatch.setattr(openai_compatible.settings, "inference_backend", "llama.cpp")
+    result = await provider.generation_smoke_test()
+
+    assert result.verified is True
+    assert result.model_id == "small-local-test"
+    assert result.actual_model == "small-local-test"
+    assert result.elapsed_ms is not None
+    assert [request.url.path for request in requests] == [
+        "/v1/models",
+        "/v1/chat/completions",
+    ]
+    assert "hello" not in result.model_dump_json()
+
+
+@pytest.mark.asyncio
+async def test_generation_smoke_test_reports_missing_model_without_chat_call(monkeypatch):
+    requests = []
+
+    async def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"data": [{"id": "different-model"}]})
+
+    provider = make_provider(monkeypatch, handler)
+    result = await provider.generation_smoke_test()
+
+    assert result.verified is False
+    assert result.error_code == "configured_model_not_loaded"
+    assert len(requests) == 1
+
+
 async def _consume(provider: OpenAICompatibleProvider, messages: list[dict[str, str]]) -> list[str]:
-    return [chunk async for chunk in provider.stream(messages, GenerationOptions(max_tokens=8))]
+    return [
+        chunk
+        async for chunk in provider.stream(
+            messages, GenerationOptions(max_tokens=8)
+        )
+    ]

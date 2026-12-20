@@ -26,11 +26,21 @@ async def model_readiness():
         "backend": status.backend,
         "provider_available": status.provider_available,
         "inference_service_available": status.inference_service_available,
+        "model_catalog_match": status.model_catalog_match,
+        "model_load_state": status.model_load_state,
         "model_loaded": status.model_loaded,
+        "generation_verified": status.generation_verified,
         "configured_model": status.configured_model,
         "actual_model": status.actual_model,
+        "capabilities": status.capabilities.model_dump(),
         "demo": status.demo,
         "error_code": status.error_code,
         "message": status.message,
         "label": "DEMO MOCK — NOT AN AI MODEL" if status.demo else "LOCAL MODEL",
     }
+
+
+@router.post("/generation-check")
+async def generation_check():
+    """Run an explicit bounded local generation probe; never runs on startup."""
+    return await get_chat_provider().generation_smoke_test()

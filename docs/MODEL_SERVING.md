@@ -2,7 +2,7 @@
 
 ## Scope
 
-AI-Coder owns model-serving configuration and calls a private inference endpoint. It does not require OpenAI, Anthropic, Gemini, OpenRouter, or another hosted model API. The default profile is a portable llama.cpp server. Model files are supplied explicitly by the operator.
+AI-Coder owns model-serving configuration and calls a private inference endpoint. It does not require OpenAI, Anthropic, Gemini, OpenRouter, or another hosted model API. Model files are supplied explicitly by the operator; application startup never downloads weights.
 
 ## Architecture
 
@@ -10,55 +10,54 @@ React UI -> FastAPI gateway -> provider adapter -> private Compose inference net
 
 The `/v1` path is an OpenAI-compatible wire protocol only; the default URL points to a local Compose service, not OpenAI's cloud service.
 
-## Current implementation
+## Provider contract
 
-- `ChatProvider` defines streaming generation and health checks.
-- `GenerationOptions` validates common sampling parameters.
-- `OpenAICompatibleProvider` calls a self-hosted runtime's `/chat/completions` and `/models`.
-- `INFERENCE_BACKEND` identifies the selected engine for configuration/observability.
-- `GET /api/models/active` reports configured endpoint and model health.
-- Compose provides CPU llama.cpp, NVIDIA vLLM/SGLang, and developer Ollama profiles.
+- `ChatProvider.stream()` yields incremental text deltas from the selected local runtime.
+- `ProviderError.as_dict()` exposes stable `code` and safe `message` fields. The adapter does not expose upstream credentials, raw exception strings, or its configured base URL.
+- `ProviderCapabilities` reports only adapter behavior that is actually implemented. Current local adapter supports text streaming and cooperative cancellation by closing/cancelling the async stream. Tool calls, vision, embeddings and reasoning-effort negotiation are explicitly false.
+- The provider uses bounded concurrency, connect/read/overall deadlines and an overall deadline that includes time waiting for a concurrency slot. Queue saturation returns `inference_overloaded`.
+- Cancellation propagates through the async generator and closes the HTTP streaming context; the semaphore slot is released.
 
-The adapter currently supports text streaming, basic sampling (temperature, top-p, max tokens, seed, stop) and health probing. It does not yet support dynamic load/unload, discovery, cancellation propagation, queue admission, model routing/fallback, per-model feature negotiation, VRAM telemetry or persistent model profiles.
+## Model status is not one boolean
+
+`GET /api/models/active` and `GET /api/models/ready` expose separate evidence:
+
+| Field | Meaning |
+|---|---|
+| `provider_available` | Provider adapter can be selected in the current process. |
+| `inference_service_available` | The configured local runtime answered the model-catalog request. |
+| `model_catalog_match` | Exact `LLM_MODEL` identifier appears in the runtime catalog. |
+| `model_load_state` | `loaded`, `not_loaded` or `unknown`, based on backend-specific evidence. |
+| `model_loaded` | The runtime provides sufficient evidence that the configured model is loaded. |
+| `generation_verified` | Reserved for an explicit generation check; ordinary health probes never run inference. |
+| `ready` | Local mode, reachable service, exact catalog match and confirmed loaded state. |
+
+Backend evidence:
+- llama.cpp, vLLM and SGLang: exact model ID in the server's `/v1/models` response is treated as loaded because these server processes expose the model they were started to serve.
+- Ollama: `/v1/models` proves installation/catalog membership only; `/api/ps` is checked to confirm the model is currently loaded.
+- Generic OpenAI-compatible backends: catalog membership alone is not treated as proof of loaded state. The state remains `unknown` until a backend-specific adapter can verify it.
+
+A successful health/catalog check is not proof of generation. An operator can explicitly call `POST /api/models/generation-check`. This runs one short bounded local generation, discards the generated text, and returns only verification status, model identity, elapsed time and a normalized error. It never runs during application startup or ordinary status polling.
+
+## Modes and capabilities
+
+- `INFERENCE_MODE=mock` with `INFERENCE_BACKEND=mock`: deterministic demo only. Responses are labelled **DEMO MOCK — NOT AN AI MODEL**. It reports no inference service, no catalog match, no loaded model and no generation verification.
+- `INFERENCE_MODE=local`: uses only the configured private/local endpoint. Public hosted endpoints are rejected by settings validation. There is no hosted or mock fallback.
+- `LLM_MODEL` is trimmed, non-empty, limited to 256 characters and rejects control characters.
+- `LLM_BASE_URL` must be an absolute private/local HTTP(S) URL and cannot contain embedded credentials, query parameters or fragments.
 
 ## Model profiles and capability truth
 
-A future persistent registry should store model ID, source URI, exact revision/digest, model architecture, model license and URL, gated access, quantization, tokenizer/chat template, context/output limits, modalities, tool-call format, reasoning parameter mapping, embeddings/reranking roles, runtime compatibility, resource estimates and operator verification state.
+A future persistent registry may store model ID, source URI, exact revision/digest, model architecture, model license and URL, gated access, quantization, tokenizer/chat template, context/output limits, modalities, tool-call format, reasoning parameter mapping, embeddings/reranking roles, runtime compatibility, resource estimates and operator verification state.
 
-Profiles should be distinct: general assistant, deep reasoning, software engineering, vision, embeddings and reranking. A profile is a routing preset, not proof of capability. Capabilities must be evaluated per model + runtime + version, ideally with explicit conformance probes. Never send a generic reasoning-effort field to an engine without a model-specific mapping.
-
-## Open-source research and license review
-
-Reviewed 2026-12-20. Re-check upstream licenses, versions and security posture before production pinning or redistribution.
-
-| Project | Role considered | License observed | Decision |
-|---|---|---|---|
-| vLLM | GPU high-throughput model server | Apache-2.0 | Optional GPU profile; verify exact driver/GPU/model combination. |
-| SGLang | Alternative GPU serving for agentic workloads | Apache-2.0 | Optional GPU profile; verify CUDA and model support. |
-| llama.cpp | Portable GGUF CPU/GPU inference | MIT | Default portable runtime profile. |
-| Ollama | Simple local development model manager | MIT | Optional developer profile. |
-| OpenHands | Agent/workspace/event architecture reference | Re-check upstream package-level licenses | Study patterns; no code imported. |
-| LibreChat | Multi-provider chat UX reference | MIT observed | Study UX; no code imported. |
-| Open WebUI | Local model management UX reference | Current license has branding restrictions for newer code; historical portions differ | Study only; do not copy source. |
-| AnythingLLM | Local LLM and RAG product reference | MIT observed | Study concepts; no code imported. |
-
-References:
-- https://docs.vllm.ai/en/latest/serving/openai_compatible_server/
-- https://docs.vllm.ai/en/latest/deployment/docker/
-- https://docs.sglang.ai/
-- https://github.com/ggml-org/llama.cpp/tree/master/tools/server
-- https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx
-- https://github.com/All-Hands-AI/OpenHands
-- https://github.com/LibreChat-AI/LibreChat
-- https://github.com/open-webui/open-webui
-- https://github.com/Mintplex-Labs/anything-llm
+Profiles are routing presets, not proof of capability. Capabilities must be evaluated per model + runtime + version, ideally with explicit conformance probes. Never send a generic reasoning-effort field to an engine without a model-specific mapping.
 
 ## Security boundaries
 
 Runtime ports are not published to the host. The Compose inference network is internal; the API is the only service attached to both app and inference networks. Do not mount Docker socket, host home or arbitrary workspace paths into the inference container. Keep Hub tokens out of image build args, command arguments and logs; use secret injection for gated weights. Runtime API keys do not replace network isolation and application authorization.
 
-Weights are not downloaded on API startup. llama.cpp mounts a host model directory read-only; GPU runtimes persist the Hugging Face cache volume. Pin exact image tags/digests for production.
+Weights are not downloaded on API startup. llama.cpp mounts a host model directory read-only; GPU runtimes may use a persistent cache only when an operator explicitly configures the profile. Pin exact image tags/digests for production.
 
 ## Operational notes
 
-Use one runtime profile per GPU unless resources are explicitly split. Dynamic loading, unloading, queues, cancellation and routing belong in a future model-control plane; they are not simulated by this gateway.
+Use one runtime profile per GPU unless resources are explicitly split. Dynamic loading, unloading, model routing and persistent model profiles are not implemented by this gateway. Do not claim tool calling, vision, embeddings or structured output until a typed adapter and conformance tests exist.

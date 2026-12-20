@@ -8,7 +8,12 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import settings
-from app.providers.base import GenerationOptions, ProviderHealth
+from app.providers.base import (
+    GenerationOptions,
+    GenerationVerification,
+    ProviderCapabilities,
+    ProviderHealth,
+)
 from app.providers.metrics import (
     INFERENCE_DURATION,
     INFERENCE_REQUESTS,
@@ -74,8 +79,21 @@ class OpenAICompatibleProvider:
             "Content-Type": "application/json",
         }
 
+    @property
+    def _backend(self) -> str:
+        return normalize_backend(settings.inference_backend)
+
+    @property
+    def capabilities(self) -> ProviderCapabilities:
+        # OpenAI-compatible transport does not prove tool, vision, embedding or
+        # reasoning support. Only plain text streaming is implemented here.
+        return ProviderCapabilities(
+            text_streaming=True,
+            cooperative_cancellation=True,
+        )
+
     async def health_status(self) -> ProviderHealth:
-        """Probe the local model catalog and verify the configured model identity."""
+        """Check runtime reachability, model catalog identity and load evidence."""
         configured_model = settings.llm_model
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as client:
@@ -103,7 +121,6 @@ class OpenAICompatibleProvider:
                 configured_model,
                 "inference_endpoint_not_found",
                 "The configured local inference service does not expose the model catalog endpoint.",
-                service_available=False,
             )
         if response.status_code == 429:
             return self._failed_status(
@@ -117,7 +134,6 @@ class OpenAICompatibleProvider:
                 configured_model,
                 "inference_upstream_error",
                 "The local inference service reported an internal error.",
-                service_available=False,
             )
         if not 200 <= response.status_code < 300:
             return self._failed_status(
@@ -129,7 +145,7 @@ class OpenAICompatibleProvider:
 
         try:
             payload = response.json()
-        except (ValueError, json.JSONDecodeError):
+        except ValueError:
             return self._failed_status(
                 configured_model,
                 "inference_protocol_error",
@@ -155,39 +171,123 @@ class OpenAICompatibleProvider:
                 and entry["id"].strip()
             }
         )
-        model_loaded = configured_model in model_ids
+        catalog_match = configured_model in model_ids
         visible_models = model_ids[:32]
-        if model_loaded and configured_model not in visible_models:
+        if catalog_match and configured_model not in visible_models:
             visible_models[-1] = configured_model
             visible_models.sort()
+
         actual_model = (
             configured_model
-            if model_loaded
+            if catalog_match
             else model_ids[0]
             if len(model_ids) == 1
             else None
         )
-        error_code = None if model_loaded else "configured_model_not_loaded"
-        message = (
-            None
-            if model_loaded
-            else "The inference service is reachable, but the configured model is not loaded."
-        )
+        model_load_state = "not_loaded" if not catalog_match else "unknown"
+        model_loaded = False
+        error_code = None
+        message = None
+
+        if not catalog_match:
+            error_code = "configured_model_not_loaded"
+            message = (
+                "The inference service is reachable, but the configured model is absent "
+                "from its model catalog."
+            )
+        elif self._backend in {"llama.cpp", "vllm", "sglang"}:
+            # These server processes expose only the model currently configured
+            # for serving through their OpenAI-compatible model catalog.
+            model_load_state = "loaded"
+            model_loaded = True
+        elif self._backend == "ollama":
+            model_load_state, model_loaded, load_error = await self._ollama_load_state(
+                configured_model
+            )
+            if load_error:
+                error_code, message = load_error
+        else:
+            error_code = "model_load_state_unknown"
+            message = (
+                "The runtime catalog contains the configured model, but this backend "
+                "does not expose verified loaded-state evidence."
+            )
+
         return ProviderHealth(
             mode="local",
-            backend=normalize_backend(settings.inference_backend),
+            backend=self._backend,
             provider_available=True,
             inference_service_available=True,
+            model_catalog_match=catalog_match,
+            model_load_state=model_load_state,
             model_loaded=model_loaded,
+            generation_verified=False,
             configured_model=configured_model,
             actual_model=actual_model,
             available_models=visible_models,
+            capabilities=self.capabilities,
             error_code=error_code,
             message=message,
         )
 
-    @staticmethod
+    async def _ollama_load_state(
+        self, configured_model: str
+    ) -> tuple[str, bool, tuple[str, str] | None]:
+        """Ollama's OpenAI /models lists installed models; /api/ps lists loaded models."""
+        api_root = self.base_url.removesuffix("/v1")
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as client:
+                response = await client.get(f"{api_root}/api/ps", headers=self._headers)
+        except (httpx.TimeoutException, asyncio.TimeoutError):
+            return "unknown", False, (
+                "inference_timeout",
+                "The runtime model-load status check timed out.",
+            )
+        except httpx.HTTPError:
+            return "unknown", False, (
+                "model_load_state_unknown",
+                "The runtime is reachable, but its loaded-model status could not be verified.",
+            )
+
+        if response.status_code != 200:
+            return "unknown", False, (
+                "model_load_state_unknown",
+                "The runtime is reachable, but its loaded-model status endpoint is unavailable.",
+            )
+        try:
+            payload = response.json()
+        except ValueError:
+            return "unknown", False, (
+                "inference_protocol_error",
+                "The runtime returned an invalid loaded-model status.",
+            )
+        entries = payload.get("models") if isinstance(payload, dict) else None
+        if not isinstance(entries, list):
+            return "unknown", False, (
+                "inference_protocol_error",
+                "The runtime returned an invalid loaded-model status.",
+            )
+        loaded_ids = {
+            value.strip()
+            for item in entries
+            if isinstance(item, dict)
+            for value in (item.get("name"), item.get("model"))
+            if isinstance(value, str) and value.strip()
+        }
+        loaded = configured_model in loaded_ids
+        return (
+            "loaded" if loaded else "not_loaded",
+            loaded,
+            None
+            if loaded
+            else (
+                "configured_model_not_loaded",
+                "The configured model is installed but is not currently loaded by the runtime.",
+            ),
+        )
+
     def _failed_status(
+        self,
         configured_model: str,
         error_code: str,
         message: str,
@@ -196,19 +296,69 @@ class OpenAICompatibleProvider:
     ) -> ProviderHealth:
         return ProviderHealth(
             mode="local",
-            backend=normalize_backend(settings.inference_backend),
+            backend=self._backend,
             provider_available=False,
             inference_service_available=service_available,
+            model_catalog_match=False,
+            model_load_state="unknown",
             model_loaded=False,
             configured_model=configured_model,
+            capabilities=self.capabilities,
             error_code=error_code,
             message=message,
         )
 
     async def health(self) -> bool:
-        """Return true only when the model catalog probe succeeds."""
+        """Return runtime/provider availability; use ProviderHealth.ready for model readiness."""
         status = await self.health_status()
         return status.provider_available
+
+    async def generation_smoke_test(self) -> GenerationVerification:
+        """Explicitly verify real generation without returning or logging model output."""
+        started = perf_counter()
+        status = await self.health_status()
+        if not status.model_catalog_match:
+            return GenerationVerification(
+                verified=False,
+                model_id=settings.llm_model,
+                actual_model=status.actual_model,
+                error_code=status.error_code or "configured_model_not_loaded",
+                message=status.message or "The configured model is not present in the runtime.",
+            )
+
+        output_chars = 0
+        try:
+            options = GenerationOptions(temperature=0, top_p=1, max_tokens=16)
+            async for piece in self.stream(
+                [
+                    {
+                        "role": "user",
+                        "content": "Reply with a short greeting. This is an inference connectivity check.",
+                    }
+                ],
+                options,
+            ):
+                output_chars += len(piece)
+            if output_chars == 0:
+                raise ProviderProtocolError(
+                    "The local model completed without returning generated text."
+                )
+        except ProviderError as exc:
+            return GenerationVerification(
+                verified=False,
+                model_id=settings.llm_model,
+                actual_model=status.actual_model,
+                elapsed_ms=round((perf_counter() - started) * 1000),
+                error_code=exc.code,
+                message=str(exc),
+            )
+
+        return GenerationVerification(
+            verified=True,
+            model_id=settings.llm_model,
+            actual_model=status.actual_model or settings.llm_model,
+            elapsed_ms=round((perf_counter() - started) * 1000),
+        )
 
     async def stream(
         self, messages: list[dict[str, str]], options: GenerationOptions | None = None
@@ -229,16 +379,18 @@ class OpenAICompatibleProvider:
         if generation.stop:
             payload["stop"] = generation.stop
 
-        backend = normalize_backend(settings.inference_backend)
+        backend = self._backend
         started = perf_counter()
         first_token = False
         outcome = "success"
         error_code = "none"
+        acquired = False
         try:
-            # The lease remains held for the complete stream and is released on close/cancel.
-            async with self._semaphore:
-                try:
-                    async with asyncio.timeout(self.overall_timeout):
+            # The deadline includes admission wait as well as the complete stream.
+            async with asyncio.timeout(self.overall_timeout):
+                async with self._semaphore:
+                    acquired = True
+                    try:
                         async for piece in self._stream_request(payload):
                             if not first_token:
                                 INFERENCE_TIME_TO_FIRST_TOKEN.labels(
@@ -246,36 +398,41 @@ class OpenAICompatibleProvider:
                                 ).observe(perf_counter() - started)
                                 first_token = True
                             yield piece
-                except TimeoutError as exc:
-                    raise ProviderTimeoutError(
-                        "The local model request exceeded LLM_TIMEOUT_SECONDS."
-                    ) from exc
-                except httpx.TimeoutException as exc:
-                    raise ProviderTimeoutError(
-                        "The local model server timed out while processing the request."
-                    ) from exc
-                except httpx.HTTPStatusError as exc:
-                    status = exc.response.status_code
-                    if status >= 500 or status in {408, 425, 429}:
-                        raise ProviderUnavailableError(
-                            f"The local model server returned HTTP {status}."
+                    except httpx.TimeoutException as exc:
+                        raise ProviderTimeoutError(
+                            "The local model server timed out while processing the request."
                         ) from exc
-                    if status in {401, 403}:
-                        raise ProviderUnavailableError(
-                            "The local model server rejected its configured credentials.",
-                            code="inference_auth_failed",
+                    except httpx.HTTPStatusError as exc:
+                        status_code = exc.response.status_code
+                        if status_code >= 500 or status_code in {408, 425, 429}:
+                            raise ProviderUnavailableError(
+                                f"The local model server returned HTTP {status_code}."
+                            ) from exc
+                        if status_code in {401, 403}:
+                            raise ProviderUnavailableError(
+                                "The local model server rejected its configured credentials.",
+                                code="inference_auth_failed",
+                            ) from exc
+                        raise ProviderProtocolError(
+                            f"The local model server rejected the request with HTTP {status_code}."
                         ) from exc
-                    raise ProviderProtocolError(
-                        f"The local model server rejected the request with HTTP {status}."
-                    ) from exc
-                except httpx.ConnectError as exc:
-                    raise ProviderUnavailableError(
-                        "The configured local model server is unavailable."
-                    ) from exc
-                except httpx.HTTPError as exc:
-                    raise ProviderUnavailableError(
-                        "Communication with the configured local model server failed."
-                    ) from exc
+                    except httpx.ConnectError as exc:
+                        raise ProviderUnavailableError(
+                            "The configured local model server is unavailable."
+                        ) from exc
+                    except httpx.HTTPError as exc:
+                        raise ProviderUnavailableError(
+                            "Communication with the configured local model server failed."
+                        ) from exc
+        except TimeoutError as exc:
+            if not acquired:
+                raise ProviderUnavailableError(
+                    "The local inference queue is full; retry after an active request completes.",
+                    code="inference_overloaded",
+                ) from exc
+            raise ProviderTimeoutError(
+                "The local model request exceeded LLM_TIMEOUT_SECONDS."
+            ) from exc
         except ProviderError as exc:
             outcome = "error"
             error_code = exc.code

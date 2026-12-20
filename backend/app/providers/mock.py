@@ -1,7 +1,12 @@
 from collections.abc import AsyncIterator
 import hashlib
 
-from app.providers.base import GenerationOptions, ProviderHealth
+from app.providers.base import (
+    GenerationOptions,
+    GenerationVerification,
+    ProviderCapabilities,
+    ProviderHealth,
+)
 
 
 class DeterministicMockProvider:
@@ -19,10 +24,22 @@ class DeterministicMockProvider:
             backend="mock",
             provider_available=True,
             inference_service_available=False,
+            model_catalog_match=False,
+            model_load_state="not_loaded",
             model_loaded=False,
+            generation_verified=False,
+            capabilities=ProviderCapabilities(),
             demo=True,
             error_code="demo_mode",
             message="Demo mode is active; no AI inference service or model is running.",
+        )
+
+    async def generation_smoke_test(self) -> GenerationVerification:
+        return GenerationVerification(
+            verified=False,
+            model_id="mock",
+            error_code="demo_mode",
+            message="Generation verification is unavailable in deterministic demo mode.",
         )
 
     async def stream(

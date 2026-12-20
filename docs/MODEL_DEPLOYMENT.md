@@ -2,37 +2,40 @@
 
 ## Runtime selection
 
-Run one inference runtime profile at a time unless hardware resources are deliberately partitioned.
+Run one inference runtime profile at a time unless hardware resources are deliberately partitioned. The default development mode is deterministic mock and requires no model artifact. Switching to local inference is an explicit operator action.
 
-### CPU/local: llama.cpp (default)
+### CPU/local: llama.cpp
 
 1. Copy `.env.example` to `.env`.
 2. Download a compatible GGUF model yourself into `./models/gguf/`.
-3. Set `MODEL_FILE` in `.env` to the exact filename.
-4. Start:
+3. Set `MODEL_FILE` to the exact filename and `LLM_MODEL` to the model ID exposed by the runtime.
+4. Set `INFERENCE_MODE=local` and `INFERENCE_BACKEND=llama.cpp`.
+5. Start the opt-in CPU profile after A6's artifact preflight is present:
 
-```bash
+```powershell
 docker compose --profile cpu up --build -d
 docker compose ps
 docker compose logs -f api llama-cpp
 ```
 
-Weights are not downloaded by container startup. CPU mode uses `MODEL_GPU_LAYERS=0`; use non-zero offload only after checking GPU compatibility and available VRAM.
+Weights are not downloaded by container startup. CPU mode uses `MODEL_GPU_LAYERS=0`; use non-zero offload only after checking GPU compatibility and available VRAM. A missing model file must fail before the inference service starts.
 
 ### NVIDIA: vLLM
 
-Install a compatible NVIDIA driver and NVIDIA Container Toolkit. Verify `nvidia-smi` on the host and Docker GPU passthrough before launching. Set `INFERENCE_MODEL`, `MODEL_CONTEXT_SIZE`, `HF_HOME` and optional token secret for gated assets. Start:
+Install a compatible NVIDIA driver and NVIDIA Container Toolkit. Verify `nvidia-smi` on the host and Docker GPU passthrough before launching. Set `INFERENCE_BACKEND=vllm`, `LLM_BASE_URL=http://vllm:8000/v1`, `LLM_MODEL`, `MODEL_CONTEXT_SIZE`, `HF_HOME` and any gated-model secret through the approved secret mechanism. Start only after explicit operator configuration:
 
-```bash
+```powershell
 docker compose --profile vllm up -d
 docker compose logs -f vllm
 ```
 
-The example image is configurable. For production, pin a tested release/digest. Do not expose port 8000 publicly; the service is private to the Compose inference network. The model may be fetched into the persistent cache on first launch, not on every restart.
+The example image is configurable. For production, pin a tested release/digest. Do not expose port 8000 publicly. Do not assume a model cache is pre-populated or fetch weights as an application startup side effect.
 
 ### NVIDIA: SGLang
 
-```bash
+Set `INFERENCE_BACKEND=sglang`, `LLM_BASE_URL=http://sglang:30000/v1` and the exact model ID, then start only the SGLang profile:
+
+```powershell
 docker compose --profile sglang up -d
 docker compose logs -f sglang
 ```
@@ -41,21 +44,35 @@ Select a release compatible with the host's CUDA driver, device and model. The s
 
 ### Development: Ollama
 
-```bash
+Set `INFERENCE_BACKEND=ollama` and `LLM_BASE_URL=http://ollama:11434/v1`, then start the Ollama profile:
+
+```powershell
 docker compose --profile ollama up -d
 ```
 
-Ollama stores model state in a persistent volume. Pull models explicitly through its local CLI/API after the server is ready. Do not configure cloud endpoints for a self-hosted deployment.
+Ollama stores model state in a persistent volume. Pull models explicitly through its local CLI/API after the server is ready. `/v1/models` lists installed models; AI-Coder checks `/api/ps` separately to determine whether the configured model is currently loaded.
+
+## Verify the actual model
+
+The API's model status and generation check are separate:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/models/active
+Invoke-RestMethod http://localhost:8080/api/models/ready
+Invoke-RestMethod -Method Post http://localhost:8080/api/models/generation-check
+```
+
+The generation check performs one short local inference request and discards its text output. It does not download weights. A successful `/models` response alone is not a successful generation test.
 
 ## App endpoint configuration
 
-Set `INFERENCE_BACKEND`, `LLM_BASE_URL` and `LLM_MODEL` to the selected runtime:
+Set `INFERENCE_MODE=local`, `INFERENCE_BACKEND`, `LLM_BASE_URL` and `LLM_MODEL` to the selected runtime:
 - llama.cpp: `http://llama-cpp:8080/v1`
 - vLLM: `http://vllm:8000/v1`
 - SGLang: `http://sglang:30000/v1`
 - Ollama: `http://ollama:11434/v1`
 
-The app gateway uses OpenAI-compatible chat-completions transport. The protocol name does not imply a dependency on OpenAI.
+The app gateway uses OpenAI-compatible chat-completions transport. The protocol name does not imply a dependency on OpenAI. Public hosted URLs, embedded URL credentials, query strings and fragments are rejected.
 
 ## GPU diagnostics
 

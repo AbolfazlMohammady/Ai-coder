@@ -75,6 +75,35 @@ def test_local_and_private_endpoints_are_allowed(url):
     assert config.llm_base_url == url
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://user:password@localhost:8080/v1",
+        "http://localhost:8080/v1?token=secret",
+        "http://localhost:8080/v1#fragment",
+    ],
+)
+def test_local_endpoint_rejects_embedded_credentials_and_url_metadata(url):
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            inference_mode="local",
+            inference_backend="llama.cpp",
+            llm_base_url=url,
+        )
+
+
+@pytest.mark.parametrize("model_id", ["", "  ", "model\nwith-control", "x" * 257])
+def test_model_id_must_be_bounded_and_single_line(model_id):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, llm_model=model_id)
+
+
+def test_model_id_is_trimmed():
+    config = Settings(_env_file=None, llm_model="  model-a  ")
+    assert config.llm_model == "model-a"
+
+
 def test_provider_factory_selects_explicit_mock(monkeypatch):
     from app.providers import registry
 

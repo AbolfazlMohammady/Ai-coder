@@ -21,6 +21,7 @@ services:
       - .env
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://ai_coder:change_this_local_password@db:5432/ai_coder}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://llama-cpp:8080/v1}
     depends_on:
       db:
         condition: service_healthy
@@ -29,6 +30,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    networks: [app, inference]
     restart: unless-stopped
 
   web:
@@ -39,7 +41,103 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    networks: [app]
     restart: unless-stopped
+
+  llama-cpp:
+    image: ${LLAMA_CPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+    profiles: ["cpu"]
+    command:
+      - --model
+      - /models/${MODEL_FILE:-replace-with-downloaded-model.gguf}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "${MODEL_CONTEXT_SIZE:-4096}"
+      - --n-gpu-layers
+      - "${MODEL_GPU_LAYERS:-0}"
+    volumes:
+      - ./models/gguf:/models:ro
+    expose: ["8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    networks: [inference]
+    restart: unless-stopped
+
+  vllm:
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    profiles: ["vllm"]
+    command:
+      - --model
+      - ${INFERENCE_MODEL:-Qwen/Qwen3-0.6B}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --max-model-len
+      - "${MODEL_CONTEXT_SIZE:-4096}"
+    volumes:
+      - huggingface_cache:/root/.cache/huggingface
+    expose: ["8000"]
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks: [inference]
+    restart: unless-stopped
+
+  sglang:
+    image: ${SGLANG_IMAGE:-lmsysorg/sglang:latest}
+    profiles: ["sglang"]
+    command:
+      - sglang
+      - serve
+      - ${INFERENCE_MODEL:-Qwen/Qwen3-0.6B}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "30000"
+      - --context-length
+      - "${MODEL_CONTEXT_SIZE:-4096}"
+    volumes:
+      - huggingface_cache:/root/.cache/huggingface
+    expose: ["30000"]
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks: [inference]
+    restart: unless-stopped
+
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
+    profiles: ["ollama"]
+    volumes:
+      - ollama_data:/root/.ollama
+    expose: ["11434"]
+    networks: [inference]
+    restart: unless-stopped
+
+networks:
+  app:
+  inference:
+    internal: true
 
 volumes:
   postgres_data:
+  huggingface_cache:
+  ollama_data:

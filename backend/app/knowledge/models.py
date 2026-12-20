@@ -6,7 +6,7 @@ after an operator installs pgvector and fixes an embedding profile dimension.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, Index, Integer, String, Text, func
+from sqlalchemy import DateTime, Float, Index, Integer, LargeBinary, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,6 +31,7 @@ class KnowledgeSource(Base):
     parser_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
     parser_error: Mapped[str | None] = mapped_column(Text)
     pending_text: Mapped[str | None] = mapped_column(Text)
+    pending_content: Mapped[bytes | None] = mapped_column(LargeBinary)
     source_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

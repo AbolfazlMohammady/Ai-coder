@@ -159,6 +159,13 @@ No Celery app, Redis configuration, task dispatcher, generic job status API, Age
 - `2bf022f04aaeb6b80969b8e8c0ed78d2a7d2e873` — extraction success/failure tests
 - `cd3e71c337b7d62394fdf2b49606eb7cdf748410` — retryable failure preservation test
 - `5f5323ec3d6d9868d3e226599b586ff5bab6bfe3` — clean-database Knowledge schema bootstrap
+- `d4753fba728e6ec2caed893a10d7e7a811b75090` — SQLite fixture includes MemoryRecord types
+- `ee4f0566a7a61248ff95543cd8c0159e39d01ad4` — existing Knowledge service fixture isolation
+- `1d11b216ab8de2675f2f00b84c65e4bc12c283cf` — async test fixture isolation
+- `30840d854718ca24164791b8dc19a099237aeb7e` — existing test fixture isolation
+- `88539bf963a8bf742778023dae92a3e5c24c0f1a` — background migration documentation
+- `8cb1e4984adbbda264d47b24270b2777e6f9d120` — Knowledge migration documentation
+- `6b3b1213d61b6ae4d806461cf56d73f5e1278fed` — A5 ledger reconciliation
 - `2e91c2de36c36ca9048ce7a17da6e41bc3878768` — memory/RAG docs
 - `0bd56143ddb2c28beb6eef69ff11b815f8ec3399` — file pipeline docs
 - `fd5e00d572e56beb19edd2adf7b619beeb55170c` — background jobs docs

@@ -107,7 +107,7 @@ Status vocabulary: NOT_STARTED, IN_PROGRESS, IMPLEMENTED_UNVERIFIED, TESTED_PASS
 ### CYCLE-03 full-development integration update
 
 **Integration status:** IMPLEMENTED_UNVERIFIED  
-**Latest main integration commit:** `5c2f295ca1eff7aaa31d0b530de5d261849331fd`
+**Full-development delivery commit before status reconciliation:** `5c2f295ca1eff7aaa31d0b530de5d261849331fd`
 **Delivered on main:** `compose.full-dev.yaml`, `scripts/start-full-dev.ps1`, Prometheus scrape configuration, Grafana datasource/dashboard provisioning and `docs/FULL_DEVELOPMENT.md`.
 
 The full development profile adds Redis, Celery worker, Flower, Prometheus, Grafana, PostgreSQL exporter and Redis exporter. A one-shot migration service runs Alembic `upgrade head` after PostgreSQL health; API and worker depend on successful migration completion. The default lightweight Compose graph is unchanged.

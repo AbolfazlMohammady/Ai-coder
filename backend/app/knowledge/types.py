@@ -68,6 +68,7 @@ class RetrievedChunk:
     end_offset: int
     score: float
     content: str
+    content_trust: str = "untrusted_source_content"
     content_truncated: bool = False
 
 

@@ -1,37 +1,55 @@
 # AI-Coder Agent Status
 
-**Current baseline review:** 2026-12-20  
-**Target branch:** `main`  
-**Execution environment:** Owner's Windows PC + Docker Desktop; no remote server currently.
+**Reviewed:** 2026-12-20  
+**Branch:** `main`  
+**Latest GitHub commit observed during review:** `970860b77b30a8923e39b82314dc5a72b3add8db`  
+**Target runtime:** Owner's Windows PC + Docker Desktop. No remote server is currently available.
 
-## Milestone 0 — Architecture and role definition
+## Initial six-agent reports — assessed against current repository
 
-| Agent | Status | Evidence / Notes |
+| Agent | Reported delivery | Current assessment |
 |---|---|---|
-| A1 CTO | IMPLEMENTED_UNVERIFIED | Architecture, open-source evaluation, model strategy, roadmap and decisions are present in `docs/`. Full agent report not available in this review. |
-| A2 Model | IMPLEMENTED_UNVERIFIED | Model serving/deployment/hardware strategy docs exist. Local runtime and actual inference have not been independently executed. |
-| A3 Backend | IMPLEMENTED_UNVERIFIED | Agent runtime, tools/MCP and memory architecture docs exist. Durable worker/runtime must be verified in code and tests. |
-| A4 Frontend | IMPLEMENTED_UNVERIFIED | Frontend architecture, interactions and design system docs exist. Visual parity/quality and Figma deliverables require review. |
-| A5 Memory | IMPLEMENTED_UNVERIFIED | Memory/RAG, file pipeline and multimodal docs exist. Actual ingestion/retrieval/image processing require code-level verification. |
-| A6 DevOps/QA | IMPLEMENTED_UNVERIFIED | Deployment, security, operations and testing docs exist. Docker build and full tests were not run by this review. |
+| A1 CTO | Architecture, OSS evaluation, model strategy, roadmap, decisions | Docs exist on main. Architecture research delivered; traceability against source is still required. |
+| A2 Model | Local inference adapter and runtime profiles | Config and profile definitions exist. CPU profile must be enabled and MODEL_FILE is a placeholder by default. No actual model load or performance evidence. |
+| A3 Backend | Agent runtime/tool/MCP/skills/memory architecture docs | Docs exist. Durable AgentRun worker/checkpoint/approval/Tool Registry/MCP execution not found in inspected code. create_all still runs on startup; no Alembic observed. |
+| A4 Frontend | React chat shell redesign and docs | App.tsx and design docs exist. Build/browser and Figma visual review have not been independently executed. |
+| A5 Memory | Knowledge package, SQLAlchemy models, extraction, chunking, retrieval and tests | Package and test files exist. Embeddings are validated but not persisted; no vector migration/index; no authenticated Workspace ACL or upload API. |
+| A6 DevOps/QA | Security/deployment/testing docs and review | Docs exist; no verified Docker Desktop build/test. Canonical tests/run-tests.ps1 is next task. |
 
-## Baseline findings
+## Direct code findings
 
-The repository documentation describes a local-first model gateway with a local llama.cpp default, plus optional vLLM/SGLang/Ollama profiles. This must be confirmed against Compose and application settings with a real Docker run. The API contract is currently described as OpenAI-compatible local transport; that is acceptable as a protocol, provided the target URL is the local runtime and no cloud fallback occurs.
+1. Compose has PostgreSQL, API and web in the default service graph. llama.cpp is under the `cpu` profile, so it must be explicitly enabled. Default MODEL_FILE is a placeholder.
+2. `.env.example` points to a local OpenAI-compatible endpoint (`http://llama-cpp:8080/v1`) and local bearer placeholder. This is a protocol, not a cloud provider requirement. Never silently route to hosted services.
+3. `backend/app/main.py` runs `Base.metadata.create_all` at startup. Replace with Alembic before expanding production schema.
+4. Conversation/message models have no user/workspace owner. Authentication and tenant isolation are absent.
+5. Inspected provider is text-only; tool calls, multimodal parts, capability negotiation and cancellation are not implemented.
+6. Knowledge embedding vectors are checked in memory but not stored. There is no pgvector migration/index. Lexical retrieval and chunking are not complete RAG.
+7. No actual Docker build, model load, browser test, pytest or npm build result was provided.
 
-Known gaps documented in the repository include authentication/workspace isolation, Alembic migrations, durable workers/checkpoints, normalized tool and multimodal contracts, MCP runtime, skills/plugins, memory runtime, sandbox, observability and comprehensive E2E/security suites.
+## Next implementation cycle — active assignments
+
+| Agent | Cycle task | Status |
+|---|---|---|
+| A1 CTO | Code/document traceability matrix; reconcile architecture with Compose; define local-PC resource envelope | IN_PROGRESS |
+| A2 Model | Lightweight no-download local inference setup; correct CPU profile flow; deterministic mock + real-model smoke path | IN_PROGRESS |
+| A3 Backend | Alembic + minimal durable AgentRun vertical slice: persistent events, worker, replay/cancel; mock tool only | IN_PROGRESS |
+| A4 Frontend | Claude-inspired chat UX against real APIs; editable Figma design system/screens and actual links | IN_PROGRESS |
+| A5 Memory | Safe ingestion transaction; source/chunk query/delete; explicit status/error handling; defer embeddings until vector migration | IN_PROGRESS |
+| A6 DevOps/QA | Create tests/run-tests.ps1, standardized test results, Docker Desktop CPU-profile smoke suite | IN_PROGRESS |
 
 ## Shared acceptance gates
 
 - [ ] Clean clone works on Windows 11 + Docker Desktop.
-- [ ] Default profile starts without paid provider credentials.
-- [ ] No model weights are downloaded implicitly at container startup.
-- [ ] Resource-light development mode is documented and is the default.
-- [ ] Frontend builds and the actual interface has been reviewed.
-- [ ] Backend tests pass.
-- [ ] Docker integration smoke tests pass.
-- [ ] Tests/results contains command, environment, timestamp, exit code and full relevant output.
-- [ ] All changes are on `main`.
-- [ ] No agent claims unexecuted tests or unverified production readiness.
+- [ ] App starts without commercial API key.
+- [ ] Default development profile is resource-light and downloads no model weights automatically.
+- [ ] Local inference works with a model artifact explicitly supplied by the owner.
+- [ ] Alembic replaces production startup create_all.
+- [ ] Auth and workspace isolation exist before exposing user/project memory.
+- [ ] Durable agent task survives browser disconnect, replays events and cancels safely.
+- [ ] Frontend build and browser review are complete.
+- [ ] Knowledge data is persisted and scoped; embeddings are not claimed until stored/retrieved.
+- [ ] One PowerShell test command captures exact exit codes and outputs.
+- [ ] All changes are on `main`; no PR/branch/worktree/force-push.
+- [ ] No tests are claimed as passed without actual execution evidence.
 
-Update this file after every accepted task cycle.
+Status definitions: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED_UNVERIFIED`, `TESTED_PASS`, `BLOCKED`, `DONE`.

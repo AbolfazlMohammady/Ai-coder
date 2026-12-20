@@ -272,3 +272,68 @@ Later commits on main integrate the A4 frontend workspace and A5 knowledge/parse
 3. A3 must verify migration adoption and durable worker behavior against PostgreSQL, including competing leases, process restart, monotonic events and cancellation races.
 4. A5 source and tests are integrated; remaining is actual pytest execution and future auth/tenant scope integration. No pgvector or vision is claimed.
 5. Owner must run the final Windows + Docker Desktop acceptance suite and provide evidence before CYCLE-02 is DONE.
+## 16. CYCLE-03 background jobs and observability contracts
+## 16. CYCLE-03 background jobs and observability contracts
+
+**Decision record:** [ADR-018 — Optional Celery Workloads and Observability](ADR/ADR-018-celery-observability.md). This section defines implementation contracts; it does not assert that the new services or metrics are already implemented.
+
+### Workload boundaries
+
+| Workload | Execution owner | Durable source of truth | Queue / dispatch |
+|---|---|---|---|
+| AgentRun lifecycle, replay, cancel and recovery | Existing PostgreSQL-backed AgentRun worker (A3) | PostgreSQL AgentRun, RunEvent, RunCheckpoint | PostgreSQL polling + leases; not Celery |
+| Knowledge ingestion/extraction/chunking | Celery task handler (A5 domain logic; A3 task infrastructure) | PostgreSQL job/source/chunk status; object storage only when introduced | Redis broker via transactional outbox |
+| Future embedding/index refresh or bounded batch evaluation | Separate Celery task only after scoped contract and resource budget | PostgreSQL metadata/status | Redis broker via transactional outbox |
+| Short metadata/read/API operations | FastAPI request handler | PostgreSQL | No queue |
+
+Do not create a second Celery dispatch path for AgentRun. A3's current AgentRun lease, digest-bound idempotency, persisted event sequence, replay and cancellation semantics remain independent of Redis availability. A3 must add Celery without changing these guarantees or moving AgentRun ownership.
+
+### Celery task contract
+
+- PostgreSQL owns durable job identity and user-visible status. Redis is a broker, not the job database.
+- A3 provides task registration/configuration and a transactional outbox: the job row and outbox row commit atomically; a restart-safe dispatcher publishes and retries unpublished rows.
+- Celery delivery is at-least-once. Handlers are idempotent by durable job ID and content/scope digest. Duplicate messages must not duplicate source/chunk writes.
+- Messages carry bounded IDs/metadata only. Do not send file bytes, prompts, credentials, raw extracted text or unrestricted serialized objects through Redis.
+- Workers reload authoritative data, validate scope, use short DB transactions for claim/status/result, and never hold a DB session while parsing or doing expensive work.
+- JSON-only task/result serialization; no pickle. Retries are bounded and limited to classified transient failures, with exponential backoff/jitter. Configure late acknowledgements, worker-loss requeue and soft/hard deadlines explicitly and test them.
+- Persist sanitized failure codes/messages and terminal status in PostgreSQL. Redis result retention is not product history.
+- If the broker is unavailable, do not claim a task is running. Keep a durable queued/outbox state for retry or return an explicit retryable error; never silently execute synchronously or switch to mock work.
+- Celery Beat is deferred until a real recurring workload exists.
+
+### Service profiles
+
+- Default: db + api + web only.
+- workers: Redis + Celery worker + Flower. No Beat by default.
+- observability: Prometheus + Grafana + PostgreSQL exporter + Redis exporter + application/worker scrape targets.
+- Combined operation uses both workers and observability profiles. No model service is started as a side effect.
+- Redis, exporters, Prometheus and worker services have no public host ports. Flower and Grafana bind to 127.0.0.1 by default. No Docker socket mount.
+- Production service images must be pinned to explicit tested versions/digests; unbounded latest tags are not acceptable.
+
+### Health contract
+
+| Signal | Meaning | Must not imply |
+|---|---|---|
+| /health/live | API process/event loop is alive | DB, Redis, worker or model is ready |
+| /health/ready | Mandatory default dependencies and required schema are ready; PostgreSQL is checked | Optional Redis/Celery or inference is ready |
+| /api/models/ready | Selected provider health/readiness | AgentRun worker or Knowledge queue is healthy |
+| Worker/queue metrics | Celery worker availability and queue/task state | API readiness or AgentRun worker health |
+
+Keep optional worker health separate from default API readiness. Expose sanitized component status only; never leak secrets, credential-bearing URLs, stack traces or model paths.
+
+### Metrics contract
+
+A3 owns HTTP, AgentRun, queue and worker instrumentation; A2 owns inference metrics; A5 owns Knowledge processing outcomes; A6 owns exporters, scrape configuration and dashboards.
+
+Required low-cardinality metric families:
+- HTTP request count and latency histogram by method, normalized route template and status.
+- Inference request count, duration, time-to-first-token and failures by mode/backend/outcome/error code.
+- AgentRun outcomes, duration, queue age, retries and active worker count.
+- Knowledge job outcomes, duration, retries, queue age and parser outcome.
+- SQLAlchemy pool checked-out/overflow/wait metrics plus PostgreSQL exporter metrics.
+- Redis memory/connected clients, Celery queue depth, active/reserved/scheduled tasks and worker availability.
+
+Never use user/workspace/run/job IDs, prompts, filenames, source text, arbitrary exception strings or full URLs as metric labels. Dashboards must display actual scraped data and show No data when absent; no fabricated sample values. Keep metrics endpoints and exporters internal to the Compose network.
+
+### Logging and traces
+
+Structured logs should include service, environment, request/trace/run/job IDs where available, duration and bounded outcome/error codes. Do not log prompts, uploaded bytes, extracted source text, credentials, cookies, Authorization headers or raw tool output by default. Trace propagation API → outbox dispatcher → Celery task → parser is desirable, but an OTel collector is not a mandatory default service in this cycle.

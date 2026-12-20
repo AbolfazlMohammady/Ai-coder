@@ -10,7 +10,9 @@ depends_on = None
 
 def upgrade() -> None:
     op.add_column("knowledge_sources", sa.Column("pending_text", sa.Text(), nullable=True))
+    op.add_column("knowledge_sources", sa.Column("pending_content", sa.LargeBinary(), nullable=True))
 
 
 def downgrade() -> None:
+    op.drop_column("knowledge_sources", "pending_content")
     op.drop_column("knowledge_sources", "pending_text")

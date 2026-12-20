@@ -47,7 +47,7 @@ The script never runs `docker compose down -v`, never deletes named volumes, and
 | Prometheus | http://localhost:9090 |
 | Grafana | http://localhost:3000 (default user `admin`; password in `.env`, fallback `local-dev-admin`) |
 
-Flower, Prometheus and Grafana are bound to loopback. Redis and exporters have no published host ports. No Docker socket is mounted. Prometheus retains seven days of local metrics. Grafana provisions a Prometheus datasource and an AI-Coder overview dashboard.
+Frontend, API, Flower, Prometheus and Grafana are bound to loopback. Redis and exporters have no published host ports. No Docker socket is mounted. Prometheus retains seven days of local metrics. Grafana provisions a Prometheus datasource and an AI-Coder overview dashboard.
 
 ## Automatic migrations
 

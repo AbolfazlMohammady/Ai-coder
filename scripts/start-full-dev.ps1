@@ -47,7 +47,7 @@ function Invoke-Docker {
 
 function Invoke-Compose {
     param([string[]]$Arguments)
-    $allArguments = $script:composeFiles + $Arguments
+    $allArguments = @("compose") + $script:composeFiles + $Arguments
     $composeExitCode = Invoke-Docker -Arguments $allArguments
     if ($composeExitCode -ne 0) {
         throw "Docker Compose failed (exit $composeExitCode): docker compose $($script:composeFiles -join ' ') $($Arguments -join ' ')"
@@ -75,7 +75,7 @@ function Test-HttpEndpoint {
 
 function Test-ComposeExec {
     param([string[]]$Command)
-    $allArguments = $script:composeFiles + @("exec", "-T") + $Command
+    $allArguments = @("compose") + $script:composeFiles + @("exec", "-T") + $Command
     return ((Invoke-Docker -Arguments $allArguments -Quiet) -eq 0)
 }
 
@@ -196,7 +196,7 @@ try {
     if ($failedChecks.Count -gt 0) {
         Write-Host "`nThe following readiness checks did not pass: $($failedChecks.Key -join ', ')" -ForegroundColor Red
         Write-Host "`nRecent migration/API/worker logs:" -ForegroundColor Yellow
-        $logArguments = $composeFiles + @("logs", "--tail=100", "migrate", "api", "worker", "redis", "flower", "prometheus", "grafana")
+        $logArguments = @("compose") + $composeFiles + @("logs", "--tail=100", "migrate", "api", "worker", "redis", "flower", "prometheus", "grafana")
         $null = Invoke-Docker -Arguments $logArguments
         throw "Full development startup did not pass every readiness check. Review the logs above; no database volume was deleted."
     }

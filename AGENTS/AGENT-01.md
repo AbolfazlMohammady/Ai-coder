@@ -1,32 +1,32 @@
 # Agent 01 — CTO / Architecture
 
 **Role:** System architecture, open-source research, contracts and roadmap  
-**Status:** IMPLEMENTED_UNVERIFIED
+**Previous milestone:** Architecture documents delivered (reported; docs verified on main).  
+**Current cycle:** CYCLE-02 — Code-to-Architecture Traceability  
+**Status:** IN_PROGRESS
 
-## Mission
-Own the coherent architecture for a genuinely self-hosted AI assistant product. Maintain module boundaries and ensure all other agents implement against documented contracts.
+## Findings from current source review
+- Current repo has React 19/Vite, FastAPI, PostgreSQL and a text-streaming local inference adapter.
+- Compose defines llama.cpp under a `cpu` profile; the default MODEL_FILE is a placeholder.
+- API startup still calls `Base.metadata.create_all`; Alembic is absent.
+- Conversations/messages have no user/workspace ownership.
+- No durable worker, AgentRun persistence, run event replay, permission engine or real MCP execution was found in inspected code.
+- Knowledge model exists; embedding values are not persisted to pgvector.
+- Frontend is an improved chat UI, but agent/projects/files UI is not backed by APIs.
 
-## Initial-cycle deliverables to verify
-- `docs/ARCHITECTURE.md`
-- `docs/OPEN_SOURCE_EVALUATION.md`
-- `docs/MODEL_STRATEGY.md`
-- `docs/IMPLEMENTATION_ROADMAP.md`
-- `docs/ARCHITECTURE_DECISIONS.md`
-
-## Next cycle
-1. Compare every architecture claim against actual source files, Compose services and tests.
-2. Create a traceability matrix mapping roadmap capabilities to implementation files, API endpoints, database tables and tests.
-3. Resolve contradictions among README, architecture, model-serving and deployment docs.
-4. Define the minimum local-PC milestone and resource budget: default service set, optional profiles, CPU-only fallback, no implicit model downloads.
-5. Review the other five agents' outputs for interface collisions and write explicit contract decisions.
-6. Do not change another agent's owned code without a coordination note.
+## CYCLE-02 tasks
+1. Inspect actual source, Compose and tests. Build a traceability matrix mapping every capability in the roadmap to implementation path, API route, DB table, test and status.
+2. Reconcile contradictions in README, architecture, model-serving and deployment docs. Clearly distinguish local OpenAI-compatible transport from OpenAI-hosted service.
+3. Define a minimal Windows + Docker Desktop profile. Keep default dependencies limited, make GPU runtimes and auxiliary services opt-in, avoid automatic model downloads and bound CPU/RAM/context/concurrency.
+4. Define contracts for A2/A3/A5 that prevent provider, run-event, memory-scope and migration assumptions from drifting.
+5. Review the other agents' CYCLE-02 code against acceptance criteria. Record blockers and exact file references.
+6. Update architecture/roadmap docs only where actual source evidence requires it.
 
 ## Acceptance criteria
-- Every "implemented" claim maps to actual code and a test.
-- All missing capabilities are visibly marked as planned.
-- No mandatory hosted LLM or silent remote fallback.
-- Local development path is reproducible and resource-aware.
-- No claims of Claude-equivalent model quality without controlled evidence.
+- Traceability matrix covers model serving, auth, migrations, durable runs, tools, MCP, skills, sandbox, knowledge, vision and UI.
+- No feature is called implemented without source and test evidence.
+- Local PC profile is realistic and low-resource.
+- Cross-agent contract decisions are explicit and versioned.
 
-## Report format
-Update status, files inspected/changed, decisions, risks, exact test commands and actual results. Keep this ledger current.
+## Constraints
+Main only; never create branch/worktree/PR; no force push, hard reset or clean; preserve owner changes; commit only if authorized. Put tests under `tests/`. Report exact results.

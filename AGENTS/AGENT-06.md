@@ -31,3 +31,34 @@
 - Execution results are recorded honestly; source creation is not test success.
 
 Main only. No branches/worktrees/PRs/force push/destructive reset/clean. Preserve local owner changes; commit/push only when authorized.
+
+---
+
+## CYCLE-03 — Full Development Stack Integration
+
+**Status:** IMPLEMENTED_UNVERIFIED — Compose overlay, migration gate, monitoring provisioning and Windows startup script committed; Windows/Docker execution has not yet been performed.
+
+### Delivered files
+
+- `compose.full-dev.yaml` — opt-in `full-dev` profile for Redis, Celery worker, Flower, Prometheus, Grafana, PostgreSQL exporter, Redis exporter and a one-shot Alembic migration service.
+- `scripts/start-full-dev.ps1` — main-only Windows workflow: safe fetch/fast-forward, local .env bootstrap, Compose config validation, migration container recreation, full stack build/start and readiness probes.
+- `infra/prometheus/prometheus.yml` — API, PostgreSQL and Redis scrape targets.
+- `infra/grafana/provisioning/datasources/prometheus.yml` — provisioned Prometheus datasource.
+- `infra/grafana/provisioning/dashboards/dashboards.yml` and `infra/grafana/dashboards/ai-coder-overview.json` — provisioned local overview dashboard.
+- `docs/FULL_DEVELOPMENT.md` — operator instructions and verification boundary.
+
+### Runtime contract
+
+- Default `docker compose up -d` remains lightweight and unchanged.
+- Full stack is opt-in through `docker compose -f compose.yaml -f compose.full-dev.yaml --profile full-dev up -d --build`.
+- PostgreSQL health gates Alembic `upgrade head`; API and Celery worker wait for successful migration completion.
+- PostgreSQL remains the durable job-status source; Redis is only the broker. The existing PostgreSQL AgentRun worker remains separate from Celery.
+- Flower, Prometheus and Grafana bind to loopback. Redis and exporters have no published host ports. No Docker socket is mounted.
+- Startup uses explicit deterministic mock inference. It does not download model weights or contact a hosted LLM.
+- The script does not use destructive Git operations or delete named volumes. It refuses to pull over local working-tree changes.
+
+### Verification
+
+- Source files and Compose contracts were reviewed through GitHub.
+- PowerShell execution, Docker Compose config, image pulls/builds, Alembic upgrade, service health, Prometheus scrape health, and an end-to-end Knowledge ingestion job are **NOT RUN** in this environment.
+- Do not mark the stack `TESTED_PASS` until the owner runs `scripts/start-full-dev.ps1` on Windows + Docker Desktop and confirms all probes plus a Knowledge ingestion job.

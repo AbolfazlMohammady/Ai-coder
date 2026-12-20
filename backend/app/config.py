@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     agent_worker_poll_seconds: float = Field(default=0.5, gt=0, le=60)
     agent_worker_lease_seconds: int = Field(default=30, ge=10, le=600)
 
+    celery_broker_url: str = "redis://redis:6379/0"
+    background_dispatcher_enabled: bool = False
+    outbox_poll_seconds: float = Field(default=1.0, gt=0, le=60)
+
     @field_validator("llm_base_url")
     @classmethod
     def validate_local_url(cls, value: str) -> str:

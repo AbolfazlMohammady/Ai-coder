@@ -6,6 +6,7 @@ from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 import app.agent_models  # noqa: F401
+import app.jobs.models  # noqa: F401
 import app.knowledge.models  # noqa: F401
 import app.models  # noqa: F401
 from app.config import settings

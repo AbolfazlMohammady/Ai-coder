@@ -124,3 +124,41 @@ A4 frontend source/Figma work and A5 scoped knowledge/parser fixes are now prese
 5. Owner executes the final Windows + Docker Desktop runner and shares output.
 
 CYCLE-02 remains IN_PROGRESS until the end-to-end gates pass.
+## CYCLE-03 — Product UX, background infrastructure and observability
+## CYCLE-03 — Product UX, background infrastructure and observability
+
+**Status:** Architecture contract accepted; implementation and runtime acceptance are pending. See [ADR-018](ADR/ADR-018-celery-observability.md).
+
+### Ordered delivery
+
+1. **A1 — architecture contract:** define Redis/Celery ownership, outbox, task delivery/retry/deadline rules, health/readiness and metrics. Complete before implementation starts.
+2. **A3 — backend background infrastructure:** add Celery app/configuration, Redis broker integration, JSON-only tasks, durable task/job status, transactional outbox/dispatcher, bounded retry/deadline policy and integration tests. Preserve AgentRun as a PostgreSQL-polled lease/event worker; do not dispatch AgentRun through Celery.
+3. **A5 — Knowledge asynchronous processing:** implement the Knowledge task handler using A3's interface; persist queued/processing/indexed/empty/failed states and sanitized errors; ensure idempotency, scope checks, rollback/retry and deletion-race behavior.
+4. **A6 — Compose/observability/QA:** add opt-in workers and observability profiles, private Redis and exporter networking, loopback-only Flower/Grafana, pinned service images, health checks, real metrics dashboards and the PowerShell acceptance harness.
+5. **A2 — inference health:** expose API availability, DB readiness, inference service health, model-loaded state and actual model identity as distinct signals; preserve strict mock/local separation and explicit failure behavior.
+6. **A4 — product UX:** audit every visible control, complete light/dark/system theme behavior and persistence, make chat/model state understandable, remove fake/unavailable controls from primary navigation, and complete desktop/mobile/narrow-mobile browser review.
+7. **A1 — integration review:** inspect cross-agent diffs/contracts, reconcile AGENTS/STATUS.md, verify no ownership regressions and report exact evidence/blockers.
+
+### Non-negotiable integration constraints
+
+- Default docker compose up -d remains db + api + web; Redis, Celery, Flower, Prometheus, Grafana and exporters are opt-in only.
+- AgentRun remains PostgreSQL-owned. Its idempotency digest, leases, event ordering, replay, cancellation and recovery cannot depend on Redis/Celery.
+- Celery first handles Knowledge ingestion. PostgreSQL owns job/source/chunk state; Redis is a broker only. Use a transactional outbox and at-least-once/idempotent task handlers.
+- Do not add Celery Beat until a real scheduled job exists.
+- No model downloads at startup, no GPU reservation in the default profile, no Docker socket mount, no publicly exposed Redis/database/monitoring ports.
+- Flower and Grafana bind to 127.0.0.1 by default. All production service images use explicit tested pins; no unbounded latest tags.
+- Health signals remain separate: process liveness, DB/default readiness, model readiness, and optional worker/queue availability.
+- Metrics use finite low-cardinality labels and actual measurements only. No user identifiers, prompt/file contents, fake dashboard series or hardcoded operational values.
+- Maintain tests under root tests/; local outputs under tests/results/ and ignored/redacted. Never claim an unexecuted command passed.
+
+### Cycle exit gates
+
+- Existing chat and default mock/local behavior remain intact.
+- Theme selection supports light/dark/system, persists and avoids initial-render flicker; every visible control has an intentional action or clear explanation.
+- Default Compose starts without Redis/Celery/monitoring/model artifacts.
+- Workers profile starts Redis/Celery/Flower privately and executes idempotent Knowledge jobs with retries/failures observable in PostgreSQL.
+- AgentRun PostgreSQL semantics and tests remain independent of Celery.
+- Observability profile starts Prometheus/Grafana/exporters; targets are healthy and dashboards show actual API, DB, Redis, Celery and worker metrics.
+- PowerShell runner continues after individual failures, writes redacted latest-summary.json/latest.log under tests/results/ and returns non-zero for required failures.
+- Frontend tests/build and 1440x960, 390x844 and 320x740 browser reviews pass; Docker Desktop integration passes.
+- All status entries distinguish implemented source from executed test evidence. Final owner acceptance is on Windows 11 + Docker Desktop.

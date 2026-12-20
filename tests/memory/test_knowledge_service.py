@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.types import Uuid as GenericUUID
 
 from app.db import Base
-from app.knowledge.models import KnowledgeChunk, KnowledgeSource
+from app.knowledge.models import KnowledgeChunk, KnowledgeSource, MemoryRecord
 from app.knowledge.service import (
     delete_chunk, delete_source, get_chunk, get_source, ingest_text,
     lexical_search, list_chunks, list_sources,
@@ -51,7 +51,7 @@ class AsyncSessionFacade:
 def session():
     engine = create_engine("sqlite+pysqlite:///:memory:")
     # Swap only the per-test table column types; production models remain PostgreSQL-native.
-    for table in (KnowledgeSource.__table__, KnowledgeChunk.__table__):
+    for table in (KnowledgeSource.__table__, KnowledgeChunk.__table__, MemoryRecord.__table__):
         for column in table.columns:
             if isinstance(column.type, UUID):
                 column.type = GenericUUID(as_uuid=True)

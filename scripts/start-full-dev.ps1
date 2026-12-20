@@ -1,0 +1,188 @@
+[CmdletBinding()]
+param(
+    [switch]$SkipGitUpdate,
+    [switch]$NoBuild,
+    [int]$StartupTimeoutSeconds = 300
+)
+
+$ErrorActionPreference = "Stop"
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$composeFiles = @("-f", "compose.yaml", "-f", "compose.full-dev.yaml", "--profile", "full-dev")
+
+function Invoke-Git {
+    param([string[]]$Arguments)
+    & git @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Git command failed (exit $LASTEXITCODE): git $($Arguments -join ' ')"
+    }
+}
+
+function Invoke-Compose {
+    param([string[]]$Arguments)
+    & docker compose @script:composeFiles @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docker Compose failed (exit $LASTEXITCODE): docker compose $($script:composeFiles -join ' ') $($Arguments -join ' ')"
+    }
+}
+
+function Get-DotEnvValue {
+    param([string]$Name, [string]$DefaultValue)
+    $match = Select-String -Path ".env" -Pattern ("^" + [regex]::Escape($Name) + "=(.*)$") |
+        Select-Object -Last 1
+    if ($null -eq $match) { return $DefaultValue }
+    return $match.Matches[0].Groups[1].Value.Trim()
+}
+
+function Test-HttpEndpoint {
+    param([string]$Url)
+    try {
+        $null = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 3
+        return $true
+    }
+    catch {
+        return $false
+    }
+}
+
+function Test-ComposeExec {
+    param([string[]]$Command)
+    & docker compose @script:composeFiles exec -T @Command 2>$null | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+
+Push-Location $repoRoot
+try {
+    Write-Host "`n=== AI-Coder Full Development Environment ===" -ForegroundColor Cyan
+
+    if (-not (Test-Path ".git")) {
+        throw "Run this script from a cloned AI-Coder repository. Git metadata was not found."
+    }
+
+    $branch = (& git branch --show-current).Trim()
+    if ($LASTEXITCODE -ne 0 -or $branch -ne "main") {
+        throw "This workflow is restricted to the main branch. Current branch: '$branch'."
+    }
+
+    if (-not $SkipGitUpdate) {
+        $workingChanges = & git status --porcelain
+        if ($LASTEXITCODE -ne 0) { throw "Could not inspect the Git working tree." }
+        if ($workingChanges) {
+            throw "Local tracked or untracked changes were found. Nothing was stashed or overwritten. Commit or move those changes yourself, then rerun; use -SkipGitUpdate only when you intentionally want to start the current checkout."
+        }
+
+        Write-Host "[1/6] Fetching and fast-forwarding origin/main..."
+        Invoke-Git @("fetch", "origin", "main")
+        Invoke-Git @("pull", "--ff-only", "origin", "main")
+    }
+    else {
+        Write-Warning "Git update skipped. The current local checkout will be used."
+    }
+
+    $head = (& git rev-parse --short HEAD).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "Could not read the current Git commit." }
+    Write-Host "Using commit: $head" -ForegroundColor Green
+
+    if (-not (Test-Path ".env")) {
+        if (-not (Test-Path ".env.example")) {
+            throw ".env and .env.example are both missing."
+        }
+        Write-Host "[2/6] Creating a local .env with generated development passwords..."
+        $pgPassword = [guid]::NewGuid().ToString("N")
+        $grafanaPassword = [guid]::NewGuid().ToString("N")
+        $envContent = Get-Content ".env.example" -Raw
+        $envContent = [regex]::Replace($envContent, "(?m)^POSTGRES_PASSWORD=.*$", "POSTGRES_PASSWORD=$pgPassword")
+        $envContent = [regex]::Replace(
+            $envContent,
+            "(?m)^DATABASE_URL=.*$",
+            "DATABASE_URL=postgresql+asyncpg://ai_coder:$pgPassword@db:5432/ai_coder"
+        )
+        $envContent += [Environment]::NewLine + "GRAFANA_ADMIN_PASSWORD=$grafanaPassword" + [Environment]::NewLine
+        [System.IO.File]::WriteAllText((Join-Path $repoRoot ".env"), $envContent, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "Generated local Grafana password: $grafanaPassword" -ForegroundColor Yellow
+        Write-Warning "Keep this password private. It is stored only in the ignored .env file."
+    }
+    else {
+        Write-Host "[2/6] Existing .env found; preserving it."
+    }
+
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        throw "Docker CLI was not found. Install/start Docker Desktop and retry."
+    }
+    & docker info *> $null
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docker Engine is unavailable. Start Docker Desktop and wait until its engine is running."
+    }
+
+    Write-Host "[3/6] Validating the complete Compose configuration..."
+    Invoke-Compose @("config", "--quiet")
+
+    Write-Host "[4/6] Recreating the one-shot migration container, then building and starting all services..."
+    # Remove only the previous migration container so every startup checks the current Alembic head.
+    # This never removes PostgreSQL, Redis, or monitoring volumes.
+    Invoke-Compose @("rm", "-f", "migrate")
+    if ($NoBuild) {
+        Invoke-Compose @("up", "-d")
+    }
+    else {
+        Invoke-Compose @("up", "-d", "--build")
+    }
+
+    $webPort = Get-DotEnvValue "WEB_PORT" "8080"
+    $flowerPort = Get-DotEnvValue "FLOWER_PORT" "5555"
+    $prometheusPort = Get-DotEnvValue "PROMETHEUS_PORT" "9090"
+    $grafanaPort = Get-DotEnvValue "GRAFANA_PORT" "3000"
+
+    Write-Host "[5/6] Waiting for database, migrations, API, frontend, worker and observability..."
+    $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
+    $checks = [ordered]@{
+        api = $false
+        frontend = $false
+        redis = $false
+        celery_worker = $false
+        flower = $false
+        prometheus = $false
+        grafana = $false
+    }
+
+    do {
+        $checks.api = Test-ComposeExec @("api", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)")
+        $checks.frontend = Test-HttpEndpoint "http://127.0.0.1:$webPort/"
+        $checks.redis = (Test-ComposeExec @("redis", "redis-cli", "ping"))
+        $checks.celery_worker = (Test-ComposeExec @("worker", "celery", "-A", "app.jobs.celery_app:celery_app", "inspect", "ping", "--timeout=2"))
+        $checks.flower = Test-HttpEndpoint "http://127.0.0.1:$flowerPort/"
+        $checks.prometheus = Test-HttpEndpoint "http://127.0.0.1:$prometheusPort/-/ready"
+        $checks.grafana = Test-HttpEndpoint "http://127.0.0.1:$grafanaPort/api/health"
+
+        $pending = @($checks.GetEnumerator() | Where-Object { -not $_.Value })
+        if ($pending.Count -eq 0) { break }
+        Start-Sleep -Seconds 5
+    } while ((Get-Date) -lt $deadline)
+
+    Write-Host "`n[6/6] Service status:"
+    Invoke-Compose @("ps", "-a")
+
+    $failedChecks = @($checks.GetEnumerator() | Where-Object { -not $_.Value })
+    if ($failedChecks.Count -gt 0) {
+        Write-Host "`nThe following readiness checks did not pass: $($failedChecks.Name -join ', ')" -ForegroundColor Red
+        Write-Host "`nRecent migration/API/worker logs:" -ForegroundColor Yellow
+        & docker compose @composeFiles logs --tail=100 migrate api worker redis flower prometheus grafana
+        throw "Full development startup did not pass every readiness check. Review the logs above; no database volume was deleted."
+    }
+
+    Write-Host "`nAI-Coder full development stack is ready." -ForegroundColor Green
+    Write-Host "Frontend:   http://localhost:$webPort"
+    Write-Host "Flower:     http://localhost:$flowerPort"
+    Write-Host "Prometheus: http://localhost:$prometheusPort"
+    Write-Host "Grafana:    http://localhost:$grafanaPort"
+    Write-Host "Grafana user: $(Get-DotEnvValue 'GRAFANA_ADMIN_USER' 'admin')"
+    Write-Host "Grafana password: stored in .env (GRAFANA_ADMIN_PASSWORD)"
+    Write-Host "Inference: deterministic MOCK demo; no model is downloaded or started."
+    Write-Host "PostgreSQL data and named volumes were preserved."
+}
+catch {
+    Write-Error $_
+    exit 1
+}
+finally {
+    Pop-Location
+}

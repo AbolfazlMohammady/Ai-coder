@@ -1,77 +1,65 @@
 # AI-Coder Agent Status
 
-**Reviewed:** 2026-12-20  
-**Latest Agent 05 ledger commit:** `80446beeab52210039e2373bc43e27849621a106` (verified on `main`).  
-**Branch:** main  
-**Agent 03 implementation commit:** `386cec0816abdfa6fc6e92fa809ee58306a7350b` (verified on `main`).  
-**Target runtime:** Owner's Windows PC + Docker Desktop. No dedicated server is assumed.  
-**Verification mode:** GitHub-only source review; local git status and local runtime are unavailable.
+**Reviewed:** 2026-12-20
+**Branch:** main
+**Latest main commit at A1 final integration review:** 8cfd902516805f98c932683c4116cfe018606b7e
+**Target runtime:** Owner's Windows PC + Docker Desktop; no dedicated server assumed.
+**Verification mode:** GitHub source review plus agent-provided isolated test evidence; no local full checkout or Docker runtime.
 
-## CYCLE-02 agent status (source review, not CI verification)
+## CYCLE-02 agent status
 
-| Agent | Assigned scope | Shared status | Integration note |
+| Agent | Assigned scope | Status | Current source / integration evidence |
 |---|---|---|---|
-| A1 CTO | Source traceability, architecture alignment, cross-agent contracts, roadmap | IMPLEMENTED_UNVERIFIED | Docs updated; no local commands/tests available |
-| A2 Model | Lightweight local inference, mock/local split, bounded provider behavior | IMPLEMENTED_UNVERIFIED | Provider tests/config/demo mock source added; Compose mode wiring, CPU/GGUF and runtime test remain A6/owner dependencies |
-| A3 Backend | Alembic + durable AgentRun/event/replay/cancel slice | IMPLEMENTED_UNVERIFIED | Digest-bound idempotency, interruption recovery and runtime-owned DDL migration committed; PostgreSQL execution remains blocked; A4 UI integration remains follow-up |
-| A4 Frontend | UI/UX and Figma delivery | IMPLEMENTED_UNVERIFIED | Owner says A4 CYCLE-02 complete; preserve all frontend/Figma work; build/browser evidence unavailable in this review |
-| A5 Memory | Safe text ingestion, scope-aware CRUD and lexical retrieval | IMPLEMENTED_UNVERIFIED | Service, parser/path normalization and chunk boundary fixes committed; tests added in tests/memory and tests/files. Pytest suite not executed. No authenticated ACL/vector persistence. |
-| A6 DevOps/QA | Windows PowerShell runner, lightweight Compose profiles, test/security evidence | IN_PROGRESS | Compose must wire mock/local config; Docker Desktop verification remains outstanding |
+| A1 CTO | Architecture, traceability, roadmap and integration review | IMPLEMENTED_UNVERIFIED | Docs reconciled against latest A2/A3/A4/A5 source; no local project commands executed by A1 |
+| A2 Model | Local provider and deterministic mock/local selection | IMPLEMENTED_UNVERIFIED | Provider hardening, mock/local selection, labelled demo and local-only registry validation are in source with tests; Compose mode wiring and real GGUF remain unverified |
+| A3 Backend | Alembic + durable AgentRun/event/replay/cancel slice | IMPLEMENTED_UNVERIFIED | Explicit runtime-owned DDL migration, digest-bound idempotency, interruption event/recovery source and run APIs committed; PostgreSQL execution/recovery remains unverified |
+| A4 Frontend | Integrate owner-approved Figma/source and existing frontend | IMPLEMENTED_UNVERIFIED | Frontend workspace and Node tests integrated; A4 reports 13/13 passed in extracted patch workspace. npm build/browser not run; Figma mobile frame 3:274 remains defective; package-lock absent |
+| A5 Memory | Safe text ingestion, scoped CRUD, lexical retrieval and extraction edge cases | IMPLEMENTED_UNVERIFIED | Caller-owned transaction contract, duplicate reuse, validation, source/chunk scoped CRUD, lexical provenance, Windows path/newline/chunking fixes and root tests exist. Project pytest suite not run |
+| A6 DevOps/QA | Windows harness, Compose integration, security and acceptance | IN_PROGRESS | tests/run-tests.ps1 absent; compose.yaml lacks explicit inference mode/backend injection; tests/results not gitignored; no Windows/Docker execution evidence |
 
-## Observed implementation baseline
+## Current observed baseline
 
-1. React + TypeScript + Vite frontend, FastAPI + SQLAlchemy async backend, PostgreSQL service, conversation/message persistence, health routes and local OpenAI-compatible text streaming adapter exist.
-2. A2 has added bounded provider concurrency/deadlines, typed local-provider errors, strict SSE parsing, deterministic mock/local selection and explicit demo labelling. These are source changes, not executed evidence.
-3. Compose default graph contains db/api/web. llama.cpp is under cpu profile; model filename is a placeholder. A2 reports Compose mode wiring remains pending A6. vLLM/SGLang/Ollama are optional alternatives.
-4. /health/ready in backend/app/main.py checks PostgreSQL only. It does not prove inference is reachable.
-5. API startup no longer creates tables implicitly; explicit Agent Runtime DDL migration exists and does not mutate other agents' model metadata. Empty/existing DB migration remains unverified.
-6. Conversation and Message still have no owner/workspace keys or auth boundary. Existing chat remains request-bound. A separate local durable AgentRun/event/replay/cancel path is now present with digest-bound idempotency and recoverable worker interruption; runtime behavior remains unverified.
-7. Provider interface emits text strings only. Tool calls, vision parts, embeddings, standardized cancellation and capability negotiation are not present in the inspected adapter contract.
-8. A5 completed scoped source/chunk operations and lexical search in `backend/app/knowledge/service.py`; ingestion is idempotent on scope+SHA-256 and caller-transaction-owned. New memory/file tests are source-only evidence and remain IMPLEMENTED_UNVERIFIED. Extraction now normalizes Windows separators and emits actual newline/tab delimiters; chunking uses actual newline boundaries. Vector values are not persisted and scope IDs do not authorize a user.
-9. Existing tests under backend/tests/ are legacy placement. D-004/D-016 require all maintained tests, fixtures, overrides and test instructions under root tests/. A1 did not move another owner's files.
-10. No tests/build/model/Docker/browser checks were run by this GitHub-only review. GitHub Actions returned no workflow runs for the Agent 03 implementation commit.
+1. Frontend: React + TypeScript + Vite. A4 added typed API client, incremental SSE parser, chat workspace hook, responsive states and frontend node:test tests. The Figma file is recorded in AGENTS/AGENT-04.md. No package-lock.json exists. A4's mobile-chat frame still needs correction. No full npm build or browser proof.
+2. Inference: A2 provider has bounded concurrency/deadlines, typed errors, strict SSE parsing, explicit INFERENCE_MODE=mock|local, deterministic demo mock labelling, registry tests and local-only backend selection. These are source/test artifacts, not executed results.
+3. Compose: default services are db/api/web; llama.cpp remains opt-in cpu profile with placeholder model path. The API service does not explicitly inject INFERENCE_MODE or INFERENCE_BACKEND. Therefore default Docker mock mode is not established.
+4. Database: A3 added AgentRun/RunEvent/RunCheckpoint, digest-bound idempotent submission, explicit Agent Runtime DDL migration, worker interruption events and run submit/status/replay/cancel APIs. API startup no longer runs create_all.
+5. Migration: current initial revision creates only the three Agent Runtime tables and does not create/drop other agents' metadata. Existing installations require manual schema inspection and controlled Alembic adoption/stamping; PostgreSQL upgrade and existing data preservation are unverified.
+6. Agent runtime: the DB-polled leased worker executes one fixed typed read-only math.add tool. It records interruption and can reclaim the deterministic side-effect-free task after lease expiry. It is not a model-planned general coding agent. No heartbeat; PostgreSQL concurrency, process-kill recovery and cancellation races remain untested.
+7. Security: run and conversation APIs have no auth or owner/workspace authorization. Use only on a trusted local machine; do not expose publicly.
+8. Knowledge: ingestion validates inputs, reuses duplicate source hashes within scope, creates chunks, provides source/chunk scoped get/list/delete and deterministic SQL lexical search with provenance. The caller owns commit/rollback. ScopeRef remains an internal filter, not an authorization grant. Windows paths and newline/tab/chunk boundaries were corrected. No pgvector or persisted embeddings; no real vision inference.
+9. Tests: root tests includes model, registry, agent-tools, SQLite persistence, memory service, extraction edge and frontend Node tests. Legacy backend/tests remains. A4 reports 13/13 Node tests passed in an extracted patch workspace; A5 reports pytest version probe exit 0 but the project suite did not run. A1 did not execute project tests.
+10. No current root tests/run-tests.ps1, no package-lock, and no explicit Compose mock/local wiring. No owner-run Windows/Docker test evidence has been provided.
 
-## Agent 03 CYCLE-02 source delivery
+## CYCLE-02 final acceptance gates
 
-A3 added persisted AgentRun, ordered RunEvent and RunCheckpoint models; a digest-bound idempotent create-run API; a leased DB-polled worker with recoverable interruption; validated read-only math.add tool; status/event replay/cancel endpoints; and an explicit Agent Runtime DDL migration. Existing chat/SSE and A4 frontend were left unchanged. This first slice is local single-user only because authentication/workspace ACLs do not yet exist. Dockerfile now includes Alembic config and migrations. Source status is IMPLEMENTED_UNVERIFIED: no local shell, pytest, Ruff, Alembic/PostgreSQL or Docker command was executable from this GitHub-only environment.
+- [ ] Windows 11 + Docker Desktop clean-clone startup verified.
+- [ ] Default Compose path explicitly starts deterministic INFERENCE_MODE=mock without model artifacts or commercial keys.
+- [ ] Mock identity is visible; local inference is opt-in and uses only operator-supplied artifacts.
+- [ ] No hosted fallback on errors/timeouts/unavailability.
+- [ ] Alembic upgrade works on empty PostgreSQL and on an existing DB only after manual schema inspection/adoption; conversation and knowledge rows are preserved.
+- [ ] Durable run create/execute/status/replay/cancel passes PostgreSQL integration checks, including digest-bound idempotency, competing workers, lease recovery and interruption handling.
+- [ ] Auth and workspace isolation exist before any untrusted/public exposure; current run APIs remain local-only.
+- [ ] A5 ingestion rollback/idempotency/parser-state/scope/CRUD/lexical provenance tests execute successfully.
+- [ ] A4 full npm build/browser/mobile checks complete and Figma frame 3:274 is corrected.
+- [ ] A6 tests/run-tests.ps1 runs checks and writes redacted output to ignored tests/results/.
+- [ ] No test marked TESTED_PASS without successful execution evidence.
 
-Changed A3 paths: backend/app/agent_models.py, agent_runtime.py, agent_tools.py, agent_worker.py, schemas_runs.py, routers/runs.py, backend/app/main.py, backend/app/config.py, backend/requirements.txt, backend/Dockerfile, backend/alembic.ini, backend/migrations/**, tests/conftest.py, tests/backend/**, tests/migrations/**, docs/AGENT_RUNTIME.md, AGENTS/AGENT-03.md and AGENTS/STATUS.md.
-
-## CYCLE-02 shared acceptance gates
-
-- [ ] Windows 11 + Docker Desktop clean-clone startup verified by owner/A6.
-- [ ] Default profile stays lightweight and starts without commercial LLM credentials or model downloads.
-- [ ] INFERENCE_MODE=mock is deterministic and unmistakably labelled; local mode uses only supplied artifacts; no hosted fallback.
-- [ ] Compose wires mock/local mode correctly and validates an operator-supplied GGUF path.
-- [ ] Real local inference works with operator-supplied artifact on known hardware.
-- [ ] Alembic upgrade works from empty DB and documented existing DB without data loss.
-- [ ] Auth and workspace isolation exist before multi-user/public use or user/project memory exposure.
-- [ ] Durable run survives HTTP disconnect, persists ordered events, supports replay and cooperative cancellation.
-- [ ] Tool invocation is typed, schema-validated and permission-gated; MCP/skills are not claimed before runtime tests.
-- [ ] Knowledge ingestion/list/get/delete transaction and scope behavior verified by pytest/PostgreSQL; A5 code/tests currently IMPLEMENTED_UNVERIFIED. Local pytest suite not executed because this session has no repository checkout and clone failed DNS. Embeddings/vision remain unclaimed until stored and tested.
-- [ ] A4 UI/Figma changes remain intact and frontend build/browser checks pass.
-- [ ] Single root tests/run-tests.ps1 captures exact commands/results and returns nonzero on required failures.
-- [ ] All tests/fixtures/docs created or migrated in CYCLE-02 live under root tests/; local output is under ignored/redacted tests/results/.
-- [ ] No test is marked passed without owner-run evidence or successful CI.
-
-## A1 changed files
+## A1 changed files in this update
 
 - docs/ARCHITECTURE.md
+- docs/CYCLE-02_TRACEABILITY.md
 - docs/IMPLEMENTATION_ROADMAP.md
-- docs/MODEL_STRATEGY.md
 - docs/PROJECT_CONTEXT.md
-- AGENTS/DECISIONS.md
 - AGENTS/AGENT-01.md
 - AGENTS/STATUS.md
-- docs/CYCLE-02_TRACEABILITY.md (new)
 
-No production code, Compose, test, frontend, Figma or A4-owned file was modified by A1.
+No production code, Compose, tests, frontend/Figma or another agent's task ledger was modified.
 
-## Verification and limitations
+## Verification / limitations
 
-- GitHub API ref/tree/source reads only for repository work. The execution container has Python 3.13.5 and pytest 9.0.2 installed, but no repository checkout; `git clone` failed DNS. `python -m pytest --version` exited 0; `python -m ruff --version` exited 1 because Ruff is not installed. No project pytest suite, PowerShell, Docker Compose, Alembic/PostgreSQL, npm build or browser test was executed.
-- Local working-tree status is UNKNOWN, not clean. Remote `main` was read by GitHub tree/source API after the Agent 05 updates.
-- Tests executed: pytest version probe only (exit code 0); no project tests executed. Ruff version probe exit code 1 (module absent). Runtime acceptance: IMPLEMENTED_UNVERIFIED or BLOCKED.
-- Commit SHA is filled after the A1 commit is created and main ref is verified.
+- GitHub ref/tree/source reads only. Local git status/fetch, PowerShell, Docker Compose, backend pytest suite, Ruff, npm build and browser QA are not available in A1's execution context.
+- Local working-tree status: UNKNOWN.
+- Commands executed by A1: no project test/build/Docker commands. A5 reports pytest version probe exit 0, Ruff version probe exit 1 (module absent), git status/log exit 128 (not a checkout), and clone exit 128 (DNS failure). A4 reports npm --prefix frontend run test: 13 passed, exit 0, in its extracted patch workspace; npm ci failed because no lockfile exists; build failed in incomplete overlay; online lockfile generation failed due registry DNS. This is agent-reported, not independently run by A1.
+- No CYCLE-02 final gate is marked TESTED_PASS. A2/A3/A4/A5 source deliveries are IMPLEMENTED_UNVERIFIED; A6 remains IN_PROGRESS.
 
 Status vocabulary: NOT_STARTED, IN_PROGRESS, IMPLEMENTED_UNVERIFIED, TESTED_PASS, BLOCKED, DONE.

@@ -112,3 +112,15 @@ Acceptance: reproducible install, measured capacity envelope, tested restore and
 - A2 has implemented mock/local selection and provider hardening, but Compose mode wiring, CPU profile verification and real GGUF load remain open with A6.
 - Shared durable run/provider/migration contracts still require A3/A2 implementation and integration tests.
 - Existing backend/tests/ remains legacy placement. A1 does not move it; A6 coordinates consolidation with A2/A3/A5.
+
+## Final integration gates — post A4/A5 integration
+
+A4 frontend source/Figma work and A5 scoped knowledge/parser fixes are now present on main, but runtime acceptance remains incomplete.
+
+1. A6 wires explicit default mock/local mode to Compose and adds tests/run-tests.ps1 plus redacted tests/results output. No-model startup must be verified.
+2. A4 corrects the mobile-chat Figma frame, creates package-lock.json if npm ci is required, runs npm ci/build and browser/mobile checks, and keeps durable-run UI integration limited to implemented contracts.
+3. A3 validates migrations on clean and existing PostgreSQL databases; tests worker concurrency, lease recovery after process restart, event ordering and cancellation races. Existing schema stamping is only after manual inspection.
+4. A5 executes memory and extraction pytest suites and fixes any failures; no auth, vector RAG or vision claims.
+5. Owner executes the final Windows + Docker Desktop runner and shares output.
+
+CYCLE-02 remains IN_PROGRESS until the end-to-end gates pass.

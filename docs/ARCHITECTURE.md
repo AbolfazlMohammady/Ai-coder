@@ -235,3 +235,40 @@ The source paths above were read from GitHub main. This review cannot inspect a 
 - Never download model weights on startup. Exactly one inference engine profile at a time; GPU services are opt-in.
 - CPU/RAM limits and model-size recommendation must be measured on the owner's hardware before values are prescribed. Keep context, output and concurrency bounded; do not invent hardware benchmarks.
 - API readiness currently verifies database access only. It must not be interpreted as proof that the configured inference server is reachable or chat is usable.
+
+## Final integration source update — 2026-12-20
+
+Later commits on main integrate the A4 frontend workspace and A5 knowledge/parser fixes. This section supersedes earlier CYCLE-02 statements that those source changes are absent.
+
+| Capability | Latest source evidence | Status | Remaining acceptance gap |
+|---|---|---|---|
+| Frontend chat integration | frontend/src/api/client.ts, sse-parser.mjs, hooks/useChatWorkspace.ts, App.tsx and styles.cycle02.css | IMPLEMENTED_UNVERIFIED | no npm ci/build or full-repo browser QA; no package-lock.json; no durable run UI integration |
+| Frontend tests | tests/frontend/sse-parser.test.mjs and frontend-contract.test.mjs | IMPLEMENTED_UNVERIFIED | A4 reports 13/13 passed in extracted patch workspace; rerun in complete repo and Windows checkout |
+| Figma | Editable file and seven frames recorded in AGENTS/AGENT-04.md | IMPLEMENTED_UNVERIFIED | mobile frame 3:274 has clipped/duplicated header and offset content; correction remains |
+| Local model provider | bounded concurrency/deadlines, typed errors, strict SSE | IMPLEMENTED_UNVERIFIED | no local pytest/Ruff or real inference execution |
+| Mock/local mode | INFERENCE_MODE default mock, validation, labelled deterministic demo and local-only registry | IMPLEMENTED_UNVERIFIED | Compose does not inject INFERENCE_MODE/INFERENCE_BACKEND |
+| Durable runs | AgentRun/RunEvent/RunCheckpoint, digest-bound idempotency, interruption event/recovery, run API and fixed math.add tool | IMPLEMENTED_UNVERIFIED | SQLite tests only; PostgreSQL/recovery/concurrency/cancel races unverified |
+| Alembic | explicit DDL migration restricted to Agent Runtime tables; startup create_all removed | IMPLEMENTED_UNVERIFIED | clean/existing PostgreSQL adoption and manual stamp workflow not tested |
+| Knowledge ingestion/retrieval | validated caller-transactional idempotent ingestion, scoped CRUD and lexical provenance | IMPLEMENTED_UNVERIFIED | project pytest suite not executed; ScopeRef not authorization |
+| Parser/chunking | Windows path normalization, actual newline/tab delimiters, newline-aware chunking | IMPLEMENTED_UNVERIFIED | edge tests added but not executed |
+| Embeddings/vector RAG | no persisted vector or pgvector migration | NOT_STARTED | embeddings are not persisted |
+| Vision | adapter protocol/extraction helper only; no real local vision provider | NOT_STARTED | no image model runtime |
+| Windows test harness | tests/run-tests.ps1 absent | NOT_STARTED | A6 owns runner |
+| Compose default mock | no explicit inference mode/backend injection | NOT_STARTED | default Docker startup not acceptance-ready |
+| Windows/Docker execution | no owner-run PowerShell/Docker output; no successful CI evidence observed | BLOCKED | final owner/A6 acceptance run required |
+
+### Verification evidence from agent ledgers
+
+- A4 reports 13 frontend Node tests passed in its extracted patch workspace. This is not a full-repository npm build or browser acceptance result.
+- A5 reports pytest version probe exit 0, Ruff probe exit 1 because Ruff is absent, git status/log exit 128 because the execution folder is not a checkout, and git clone exit 128 because DNS failed. The project pytest suite did not run.
+- A3 reports pytest, Ruff, Alembic/PostgreSQL and Docker commands not run.
+- A2 reports provider/config test suites not run and no real GGUF loaded.
+- A6 PowerShell runner and Compose validation have not been delivered in the inspected tree.
+
+### Remaining integration blockers
+
+1. A6 must explicitly wire mock/local mode in Compose, keep the default no-download and low-resource path, create tests/run-tests.ps1, ignore local tests/results output and audit ports/network/mounts/secrets.
+2. A4 must correct Figma frame 3:274, add package-lock.json if using npm ci, and verify npm build/browser/mobile in the complete checkout. Its UI does not yet wire AgentRun APIs.
+3. A3 must verify migration adoption and durable worker behavior against PostgreSQL, including competing leases, process restart, monotonic events and cancellation races.
+4. A5 source and tests are integrated; remaining is actual pytest execution and future auth/tenant scope integration. No pgvector or vision is claimed.
+5. Owner must run the final Windows + Docker Desktop acceptance suite and provide evidence before CYCLE-02 is DONE.

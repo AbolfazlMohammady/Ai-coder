@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,8 +38,17 @@ async def enqueue_text_ingestion(
         scope=scope, filename=filename, media_type=media_type, text=text,
         sha256=sha256, size_bytes=size_bytes,
     )
-    if metadata is not None and not isinstance(metadata, dict):
-        raise ValueError("metadata must be an object")
+    if metadata is not None:
+        if not isinstance(metadata, dict):
+            raise ValueError("metadata must be an object")
+        try:
+            metadata_json = json.dumps(
+                metadata, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("metadata must contain finite JSON values") from exc
+        if len(metadata_json.encode("utf-8")) > 16 * 1024:
+            raise ValueError("metadata exceeds the 16 KiB limit")
 
     source = await session.scalar(
         select(KnowledgeSource).where(

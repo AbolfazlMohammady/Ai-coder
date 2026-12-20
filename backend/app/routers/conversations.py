@@ -66,7 +66,7 @@ async def chat(
             async for token in provider.stream(history):
                 answer.append(token)
                 event = {"type": "delta", "content": token}
-                yield f"data: {json.dumps(event, ensure_ascii=False)}\\n\\n"
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
             async with SessionLocal() as write_session:
                 write_session.add(
@@ -77,11 +77,11 @@ async def chat(
                     )
                 )
                 await write_session.commit()
-            yield 'data: {"type":"done"}\\n\\n'
+            yield 'data: {"type":"done"}\n\n'
         except Exception as exc:
             detail = str(exc) if isinstance(exc, RuntimeError) else "The model provider request failed."
             event = {"type": "error", "message": detail}
-            yield f"data: {json.dumps(event, ensure_ascii=False)}\\n\\n"
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
         event_stream(),

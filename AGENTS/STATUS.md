@@ -73,11 +73,11 @@ Status vocabulary: NOT_STARTED, IN_PROGRESS, IMPLEMENTED_UNVERIFIED, TESTED_PASS
 | Order | Agent | CYCLE-03 responsibility | Status at A1 handoff |
 |---:|---|---|---|
 | 1 | A1 | ADR-018, Redis/Celery ownership, outbox, health/readiness, metrics and cross-agent boundaries | IMPLEMENTED_UNVERIFIED |
-| 2 | A3 | Celery app, Redis broker, outbox/dispatcher, task status/retry/deadline infrastructure; preserve AgentRun | NOT_STARTED |
-| 3 | A5 | Asynchronous Knowledge processing, persisted parser states, idempotency/scope/retry tests | BLOCKED — A1 contract published; awaiting A3 task interface |
+| 2 | A3 | Celery app, Redis broker, outbox/dispatcher, task status/retry/deadline infrastructure; preserve AgentRun | IMPLEMENTED_UNVERIFIED |
+| 3 | A5 | Asynchronous Knowledge processing, persisted parser states, idempotency/scope/retry tests | IMPLEMENTED_UNVERIFIED |
 | 4 | A6 | Full development Compose overlay, migration gate, exporters, dashboards and Windows startup script | IMPLEMENTED_UNVERIFIED |
-| 5 | A2 | Model service health, loaded state, model identity, normalized failure visibility and tests | NOT_STARTED |
-| 6 | A4 | Control audit, full light/dark/system theme, chat UX, responsive/browser review | NOT_STARTED |
+| 5 | A2 | Model service health, loaded state, model identity, normalized failure visibility and tests | IMPLEMENTED_UNVERIFIED |
+| 6 | A4 | Control audit, full light/dark/system theme, chat UX, responsive/browser review | IMPLEMENTED_UNVERIFIED — browser/Docker acceptance pending |
 | 7 | A1 | Final integration review and shared status reconciliation | NOT_STARTED |
 
 
@@ -107,8 +107,12 @@ Status vocabulary: NOT_STARTED, IN_PROGRESS, IMPLEMENTED_UNVERIFIED, TESTED_PASS
 ### CYCLE-03 full-development integration update
 
 **Integration status:** IMPLEMENTED_UNVERIFIED  
+**Latest main integration commit:** `5c2f295ca1eff7aaa31d0b530de5d261849331fd`
 **Delivered on main:** `compose.full-dev.yaml`, `scripts/start-full-dev.ps1`, Prometheus scrape configuration, Grafana datasource/dashboard provisioning and `docs/FULL_DEVELOPMENT.md`.
 
 The full development profile adds Redis, Celery worker, Flower, Prometheus, Grafana, PostgreSQL exporter and Redis exporter. A one-shot migration service runs Alembic `upgrade head` after PostgreSQL health; API and worker depend on successful migration completion. The default lightweight Compose graph is unchanged.
 
 **Owner acceptance remains required:** Windows PowerShell execution, Compose validation, PostgreSQL migration, every service readiness probe, Prometheus targets, and a real Knowledge ingestion job have not been executed by this integration author. No CYCLE-03 runtime gate is marked TESTED_PASS.
+
+
+**Known CYCLE-03 implementation references:** A2 `b948c626b023ebd8f8d8ae7985f5e32fe0b5b9b2`; A3 `24c39baacb06975399f5e04a3fb84fc7b048c57f`; A4 `f3509362b9c69ef83e960b0f33a33c4fd326bf16`. A5 implementation and test/documentation commits are listed in `AGENTS/AGENT-05.md`. These are source-delivery references, not proof of end-to-end Docker execution.

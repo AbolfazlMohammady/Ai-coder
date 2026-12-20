@@ -11,7 +11,7 @@
 - Added explicit `INFERENCE_MODE=mock|local`; default mode is a deterministic demo, visibly labelled as **not an AI model**.
 - Added registry selection for demo mock versus configured local runtime. Removed provider-factory caching so a stale cached mock/local instance cannot leak across test/configuration boundaries. Hosted inference is not selected as a backend.
 - Model endpoints report mode/readiness and distinguish demo from self-hosted inference.
-- Added config/mock selection tests under `tests/model/`.
+- Added config/mock selection and provider registry tests under `tests/model/`.
 - Existing A2 provider suite and operator manifest under `tests/model/` and `tests/models/` were preserved.
 
 ### Verification
@@ -25,7 +25,7 @@
 - `backend/app/providers/registry.py`
 - `backend/app/routers/models.py`
 - `.env.example`
-- `tests/model/test_mode_config.py` (new)
+- `tests/model/test_mode_config.py` (new/updated)\n- `tests/model/test_registry.py` (new)
 
 ### Remaining / integration dependencies
 - A6 owns Compose and test harness. Compose currently injects an LLM URL and starts API with DB/web in the default service graph; align environment injection with `INFERENCE_MODE=mock` and provide an explicit CPU runtime profile plus fail-fast GGUF path/readability validation.

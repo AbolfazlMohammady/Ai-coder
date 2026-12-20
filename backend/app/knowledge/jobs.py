@@ -91,6 +91,13 @@ async def enqueue_text_ingestion(
             source.source_metadata = {**(source.source_metadata or {}), **metadata}
         await session.flush()
 
+    job = await _enqueue_source_job(session, source=source, scope=scope, sha256=sha256)
+    return source, job
+
+
+async def _enqueue_source_job(
+    session: AsyncSession, *, source: KnowledgeSource, scope: ScopeRef, sha256: str,
+) -> BackgroundJob:
     request = JobSubmission(
         task_name="knowledge.ingest",
         payload={
@@ -125,4 +132,80 @@ async def enqueue_text_ingestion(
             outbox.published_at = None
             outbox.last_error_code = None
         await session.flush()
+    return job
+
+
+async def enqueue_file_ingestion(
+    session: AsyncSession, *, scope: ScopeRef, filename: str, media_type: str,
+    content: bytes, sha256: str, size_bytes: int, metadata: dict | None = None,
+) -> tuple[KnowledgeSource, BackgroundJob]:
+    """Stage original file bytes; extraction runs in the background worker."""
+    from app.knowledge.service import MAX_SOURCE_BYTES
+
+    if not isinstance(content, bytes) or not content:
+        raise ValueError("file content must be non-empty bytes")
+    if len(content) > MAX_SOURCE_BYTES or size_bytes != len(content):
+        raise ValueError("file size is invalid or exceeds 25 MiB")
+    actual_digest = hashlib.sha256(content).hexdigest()
+    if not isinstance(sha256, str) or actual_digest != sha256.lower():
+        raise ValueError("sha256 does not match the supplied file content")
+    _validate_source(
+        scope=scope, filename=filename, media_type=media_type, text="",
+        sha256=sha256, size_bytes=size_bytes,
+    )
+    if metadata is not None:
+        if not isinstance(metadata, dict):
+            raise ValueError("metadata must be an object")
+        try:
+            metadata_json = json.dumps(
+                metadata, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("metadata must contain finite JSON values") from exc
+        if len(metadata_json.encode("utf-8")) > 16 * 1024:
+            raise ValueError("metadata exceeds the 16 KiB limit")
+
+    source = await session.scalar(
+        select(KnowledgeSource).where(
+            KnowledgeSource.scope_type == scope.scope.value,
+            KnowledgeSource.scope_id == scope.scope_id,
+            KnowledgeSource.sha256 == sha256.lower(),
+        ).with_for_update()
+    )
+    if source is None:
+        candidate = KnowledgeSource(
+            scope_type=scope.scope.value, scope_id=scope.scope_id,
+            owner_user_id=scope.owner_user_id, filename=filename.strip(),
+            media_type=media_type.split(";", 1)[0].strip().lower(),
+            size_bytes=size_bytes, sha256=sha256.lower(), parser_status="processing",
+            parser_error=None, source_metadata=metadata or {}, pending_text=None,
+            pending_content=content,
+        )
+        try:
+            async with session.begin_nested():
+                session.add(candidate)
+                await session.flush()
+            source = candidate
+        except IntegrityError:
+            source = await session.scalar(
+                select(KnowledgeSource).where(
+                    KnowledgeSource.scope_type == scope.scope.value,
+                    KnowledgeSource.scope_id == scope.scope_id,
+                    KnowledgeSource.sha256 == sha256.lower(),
+                ).with_for_update()
+            )
+            if source is None:
+                raise
+    if source.parser_status in {"indexed", "empty"}:
+        return source, await _enqueue_source_job(
+            session, source=source, scope=scope, sha256=sha256
+        )
+    source.parser_status = "processing"
+    source.parser_error = None
+    source.pending_text = None
+    source.pending_content = content
+    if metadata:
+        source.source_metadata = {**(source.source_metadata or {}), **metadata}
+    await session.flush()
+    job = await _enqueue_source_job(session, source=source, scope=scope, sha256=sha256)
     return source, job

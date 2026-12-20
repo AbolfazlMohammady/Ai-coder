@@ -3,7 +3,7 @@
 **Role:** FastAPI domain modules, durable task execution, model gateway and tool orchestration  
 **Previous milestone:** Runtime/tool/MCP/skills/memory architecture docs delivered.  
 **Current cycle:** CYCLE-04 — Backend / Chat Integration / Agent Runtime  
-**Status:** IN_PROGRESS — CYCLE-03 background jobs remain IMPLEMENTED_UNVERIFIED; CYCLE-04 chat integration underway
+**Status:** IMPLEMENTED_UNVERIFIED — CYCLE-04 chat stream integration committed; runtime verification and cross-agent integration remain pending
 
 ## Implemented source scope
 
@@ -165,3 +165,33 @@ No files deleted. No frontend or Compose files changed.
 - GitHub source reads only; local working-tree status is UNKNOWN.
 - Python/pytest/Ruff/Docker/PowerShell commands have not been executed in this environment.
 - All new source/tests remain **IMPLEMENTED_UNVERIFIED** until an actual test run or CI result is available.
+
+
+## CYCLE-04 implementation delivery
+
+**Status:** IMPLEMENTED_UNVERIFIED  
+**Code commit:** `3f3d4c73021b0cdef6c4193494c49c0ececf46aa`
+
+- Preserved the existing chat endpoint and SSE event names. Deltas remain `delta.content`, completion remains `done`, and errors retain `error.message` with additive `error.code`.
+- Uses A2's single `get_chat_provider()` factory. A3 adds no second HTTP client and does not duplicate provider/SSE parsing.
+- Explicitly closes the provider async iterator on success, provider failure and client disconnect/cancellation.
+- Persists assistant content only after a non-empty stream completes and the database commit succeeds. Partial, failed, cancelled and empty/tool-call-only streams are not recorded as completed answers.
+- Normalizes provider errors without echoing exception text, URLs or credentials. Persistence failures use `conversation_persistence_error`; overload and model-not-loaded codes are mapped when returned by A2.
+- Tool execution remains disabled: A2 advertises text streaming and cooperative cancellation, not typed tool calls.
+- Added deterministic route tests for success, partial failure, sanitized error mapping, timeout, client disconnect cleanup, empty output and persistence failure.
+
+### Changed files
+- `backend/app/routers/conversations.py`
+- `tests/backend/test_conversation_chat.py`
+- `AGENTS/AGENT-03.md`
+
+### Cross-agent integration
+- A2's latest provider contract now includes capabilities, model catalog/load-state evidence, explicit generation verification and bounded `inference_overloaded`. A3 maps the corresponding public error codes; tool calls remain unsupported.
+- A4 should read the additive `error.code` and retain `error.message` as fallback. No frontend files were changed.
+- A6 still owns explicit Compose injection of `INFERENCE_MODE` and `INFERENCE_BACKEND`.
+- AgentRun remains PostgreSQL lease/event/replay/cancel owned and is not moved to Celery.
+
+### Verification
+- GitHub main source and commit diff inspected. Static line-length check on the changed router found no lines above the configured 100-character limit.
+- No local pytest, Ruff, PostgreSQL, Docker Desktop, PowerShell or live model command was executed. No push-triggered GitHub Actions run was returned for the code commit.
+- Source and tests are **IMPLEMENTED_UNVERIFIED**, not TESTED_PASS. Local working-tree status is UNKNOWN.

@@ -11,9 +11,6 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "postgresql+asyncpg://ai_coder:ai_coder@db:5432/ai_coder"
     cors_origins: str = "http://localhost:5173"
-
-    # Inference is local-first. The endpoint is an OpenAI-compatible *protocol*,
-    # not a dependency on OpenAI's hosted service.
     llm_base_url: str = "http://llama-cpp:8080/v1"
     llm_api_key: str = "local-inference"
     llm_model: str = "local-model"

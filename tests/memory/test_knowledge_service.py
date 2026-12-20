@@ -6,7 +6,6 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.dialects.sqlite import JSON as SQLiteJSON
-from sqlalchemy.dialects.sqlite import SQLiteDialect
 from sqlalchemy.orm import Session
 from sqlalchemy.types import Uuid as GenericUUID
 

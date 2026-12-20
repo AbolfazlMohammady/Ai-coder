@@ -93,6 +93,25 @@ def test_local_endpoint_rejects_embedded_credentials_and_url_metadata(url):
         )
 
 
+@pytest.mark.parametrize(
+    "model_id",
+    [
+        "/models/private/model.gguf",
+        "./models/model.gguf",
+        "C:\\models\\model.gguf",
+        "models/model.gguf",
+    ],
+)
+def test_model_id_rejects_filesystem_paths_and_artifact_filenames(model_id):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, llm_model=model_id)
+
+
+def test_hugging_face_style_model_id_is_allowed():
+    config = Settings(_env_file=None, llm_model="Qwen/Qwen3-0.6B")
+    assert config.llm_model == "Qwen/Qwen3-0.6B"
+
+
 @pytest.mark.parametrize("model_id", ["", "  ", "model\nwith-control", "x" * 257])
 def test_model_id_must_be_bounded_and_single_line(model_id):
     with pytest.raises(ValidationError):

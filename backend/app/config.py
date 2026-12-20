@@ -1,5 +1,5 @@
-from functools import lru_cache
 import ipaddress
+from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlparse
 
@@ -47,7 +47,8 @@ class Settings(BaseSettings):
         except ValueError:
             address = None
         if hostname not in service_names and (
-            address is None or not (address.is_private or address.is_loopback or address.is_link_local)
+            address is None
+            or not (address.is_private or address.is_loopback or address.is_link_local)
         ):
             raise ValueError("CELERY_BROKER_URL must target a private Redis service.")
         return value
@@ -59,7 +60,9 @@ class Settings(BaseSettings):
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             raise ValueError("LLM_BASE_URL must be an absolute HTTP(S) URL.")
         if parsed.username or parsed.password or parsed.query or parsed.fragment:
-            raise ValueError("LLM_BASE_URL must not contain credentials, query parameters or fragments.")
+            raise ValueError(
+                "LLM_BASE_URL must not contain credentials, query parameters or fragments."
+            )
         hostname = parsed.hostname.rstrip(".").lower()
         service_names = {"llama-cpp", "vllm", "sglang", "ollama", "localhost"}
         try:
@@ -85,6 +88,14 @@ class Settings(BaseSettings):
             raise ValueError("LLM_MODEL must contain 1 to 256 characters.")
         if any(ord(char) < 32 or ord(char) == 127 for char in normalized):
             raise ValueError("LLM_MODEL must not contain control characters.")
+        if normalized.startswith(("/", ".", "\\")) or "\\" in normalized:
+            raise ValueError("LLM_MODEL must be a model ID, not a filesystem path.")
+        if len(normalized) >= 2 and normalized[0].isalpha() and normalized[1] == ":":
+            raise ValueError("LLM_MODEL must not be a Windows filesystem path.")
+        if any(part in {".", ".."} for part in normalized.split("/")):
+            raise ValueError("LLM_MODEL must not contain filesystem path segments.")
+        if normalized.lower().endswith((".gguf", ".safetensors", ".bin", ".pt", ".pth")):
+            raise ValueError("LLM_MODEL must be a runtime model ID, not an artifact filename.")
         return normalized
 
     @field_validator("llm_api_key")

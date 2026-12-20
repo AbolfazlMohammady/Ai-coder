@@ -21,14 +21,15 @@
 
 ## CYCLE-04 delivery
 
-- Expanded the provider contract with typed `ProviderCapabilities` and `GenerationVerification`. The current adapter truthfully advertises text streaming and cooperative async-stream cancellation only; tool calls, vision, embeddings and reasoning-effort negotiation remain unsupported.
-- Split runtime catalog membership from verified loaded state using `model_catalog_match`, `model_load_state` (`loaded|not_loaded|unknown`) and `model_loaded`. A generic OpenAI-compatible catalog match is no longer treated as proof that the model is loaded.
-- Added backend-specific load evidence: llama.cpp, vLLM and SGLang serving catalogs; Ollama's native `/api/ps` loaded-model list. Unsupported/insufficient evidence remains `unknown`, not ready.
+- Expanded the provider contract with typed `ProviderCapabilities` and `GenerationVerification`. Generation verification is an explicit per-request result, not a persistent health field; the current adapter truthfully advertises text streaming and cooperative async-stream cancellation only; tool calls, vision, embeddings and reasoning-effort negotiation remain unsupported.
+- Split process reachability, service health, runtime catalog membership and verified loaded state using `inference_service_available`, `inference_service_healthy`, `model_catalog_match`, `model_load_state` (`loaded|not_loaded|unknown`) and `model_loaded`. A generic OpenAI-compatible catalog match is no longer treated as proof that the model is loaded.
+- Added backend-specific load evidence: llama.cpp, vLLM and SGLang require exact catalog identity plus HTTP 200 from `/health`; Ollama uses its native `/api/ps` loaded-model list. Unsupported/insufficient evidence remains `unknown`, not ready.
 - Added explicit `POST /api/models/generation-check`. It performs one short bounded local generation only when requested, discards generated text, and returns model identity, elapsed time and a normalized result. It never runs during startup or ordinary health polling.
-- Tightened `LLM_BASE_URL` validation to reject embedded credentials, query parameters and fragments. Bounded and sanitized `LLM_MODEL` and `LLM_API_KEY` configuration.
+- Tightened `LLM_BASE_URL` validation to reject embedded credentials, query parameters and fragments. Bounded `LLM_MODEL` as a runtime identifier (not a filesystem path/artifact filename), sanitized catalog IDs and removed model catalogs from public status responses; kept `LLM_API_KEY` single-line and bounded.
 - Moved the overall deadline around semaphore acquisition and stream consumption. Queue saturation now produces the typed `inference_overloaded` error instead of waiting indefinitely; cancellation still releases the concurrency slot.
-- Added deterministic tests for backend-specific loaded-state evidence, Ollama status, explicit generation verification, missing model behavior, URL/model validation and bounded queue admission.
-- Corrected health semantics: adapter selection remains available independently from runtime reachability; HTTP error responses prove the process responded, while network failure/timeout reports the runtime unreachable. The legacy `health()` boolean now reflects runtime reachability.
+- Added deterministic tests for backend-specific loaded-state evidence, Ollama status, explicit generation verification, SSE model-identity mismatch, missing model behavior, URL/model validation and bounded queue admission.
+- Expanded the operator manifest template with source URL, immutable revision, exact artifact hash, verified license/attribution, GGUF metadata, runtime version, capability evidence, separate RAM/VRAM estimates versus measured values, and explicit verification flags. No model candidate is preselected.
+- Corrected health semantics: adapter selection, process reachability and inference-service health are separate facts. HTTP error responses prove the process responded, while network failure/timeout reports it unreachable. The legacy `health()` boolean reflects reachability; the public `healthy` flag reflects a successful service health contract.
 - Added a normalized `inference_upstream_disconnected` failure for premature upstream transport disconnects, with tests asserting safe public diagnostics.
 - Added explicit local provider-factory selection and health-semantics regression coverage under `tests/model/`.
 - Updated model serving/deployment/operator docs with exact status semantics and manual verification commands.
@@ -54,6 +55,7 @@
 - `tests/model/README.md`
 - `docs/MODEL_SERVING.md`
 - `docs/MODEL_DEPLOYMENT.md`
+- `tests/models/manifest.example.yaml`
 - `AGENTS/AGENT-02.md`
 
 ## Remaining limitations
@@ -61,6 +63,7 @@
 - The adapter only supports text streaming. Tool-call, vision, embedding and reasoning capabilities require dedicated typed adapters and conformance tests.
 - The explicit generation-check API is a local-development operator probe. It does not persist verification history and should not be exposed publicly without authentication/rate limiting.
 - Generic OpenAI-compatible backends cannot prove loaded state through the catalog alone; they remain `unknown` until a backend-specific probe is implemented.
+- CPU `MODEL_FILE` existence/readability/format and context-limit preflight belongs to A6's Compose/startup ownership; the current Compose profile still uses a placeholder model filename and has not been run here.
 - Real local model loading, owner hardware measurement, Windows/Docker Compose integration and actual generation remain unverified. No weights are downloaded or selected without operator-supplied artifact and provenance information.
 - A3 owns conversation route error-event integration and chat streaming lifecycle. A6 owns Compose runtime wiring and the Windows QA harness.
 
@@ -75,6 +78,8 @@
 - [x] Overall deadline bounds both concurrency admission and stream execution.
 - [x] Explicit generation smoke-test endpoint returns no model-generated content.
 - [x] Deterministic tests added under root `tests/model/`.
+- [x] Operator manifest template contains provenance, license, artifact, runtime, capability and unmeasured-resource fields without recommending an unverified model.
+- [ ] CPU model-file/context preflight implemented and verified by A6.
 - [ ] All model/provider tests and Ruff executed successfully.
 - [ ] Docker Desktop local inference profile verified with an operator-supplied artifact.
 - [ ] Real local generation verified and recorded on owner hardware.

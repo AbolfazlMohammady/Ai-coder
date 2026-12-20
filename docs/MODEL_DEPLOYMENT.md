@@ -8,7 +8,7 @@ Run one inference runtime profile at a time unless hardware resources are delibe
 
 1. Copy `.env.example` to `.env`.
 2. Download a compatible GGUF model yourself into `./models/gguf/`.
-3. Set `MODEL_FILE` to the exact filename and `LLM_MODEL` to the model ID exposed by the runtime.
+3. Set `MODEL_FILE` to the exact filename and `LLM_MODEL` to the runtime model ID exposed by the server (not a file path or GGUF filename).
 4. Set `INFERENCE_MODE=local` and `INFERENCE_BACKEND=llama.cpp`.
 5. Start the opt-in CPU profile after A6's artifact preflight is present:
 
@@ -62,7 +62,7 @@ Invoke-RestMethod http://localhost:8080/api/models/ready
 Invoke-RestMethod -Method Post http://localhost:8080/api/models/generation-check
 ```
 
-The generation check performs one short local inference request and discards its text output. It does not download weights. A successful `/models` response alone is not a successful generation test.
+The generation check performs one short local inference request and discards its text output. It does not download weights and is available only in `development`, `local` and `test` environments. A successful `/models` response alone is not a successful generation test.
 
 ## App endpoint configuration
 

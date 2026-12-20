@@ -1,5 +1,5 @@
-from collections.abc import AsyncIterator
 import hashlib
+from collections.abc import AsyncIterator
 
 from app.providers.base import (
     GenerationOptions,
@@ -24,10 +24,10 @@ class DeterministicMockProvider:
             backend="mock",
             provider_available=True,
             inference_service_available=False,
+            inference_service_healthy=False,
             model_catalog_match=False,
             model_load_state="not_loaded",
             model_loaded=False,
-            generation_verified=False,
             capabilities=ProviderCapabilities(),
             demo=True,
             error_code="demo_mode",

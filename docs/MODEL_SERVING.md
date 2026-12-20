@@ -25,25 +25,26 @@ The `/v1` path is an OpenAI-compatible wire protocol only; the default URL point
 | Field | Meaning |
 |---|---|
 | `provider_available` | The configured local adapter is valid and selected in this process; this remains true when its runtime is offline. |
-| `inference_service_available` | The runtime responded to the HTTP probe. Network failure or timeout is false; HTTP errors (including 404/5xx) still prove the process is reachable, but do not prove that its catalog or generation endpoint works. |
+| `inference_service_available` | The runtime process responded to the HTTP probe. Network failure or timeout is false; HTTP errors still prove reachability. |
+| `inference_service_healthy` | The required runtime status/catalog contract responded successfully. A reachable 404/5xx is available but not healthy. |
 | `model_catalog_match` | Exact `LLM_MODEL` identifier appears in the runtime catalog. |
 | `model_load_state` | `loaded`, `not_loaded` or `unknown`, based on backend-specific evidence. |
 | `model_loaded` | The runtime provides sufficient evidence that the configured model is loaded. |
-| `generation_verified` | Reserved for an explicit generation check; ordinary health probes never run inference. |
-| `ready` | Local mode, reachable service, exact catalog match and confirmed loaded state. |
+| `ready` | Local mode, reachable and healthy service, exact catalog match and confirmed loaded state. |
 
 Backend evidence:
-- llama.cpp, vLLM and SGLang: exact model ID in the server's `/v1/models` response is treated as loaded because these server processes expose the model they were started to serve.
-- Ollama: `/v1/models` proves installation/catalog membership only; `/api/ps` is checked to confirm the model is currently loaded.
+- llama.cpp, vLLM and SGLang: exact model ID in `/v1/models` must match and the runtime's `/health` endpoint must return HTTP 200. A catalog match without a healthy engine is not ready.
+- Ollama: `/v1/models` proves installation/catalog membership only; a valid `/api/ps` response proves service health and its loaded-model list confirms whether the configured model is currently loaded.
 - Generic OpenAI-compatible backends: catalog membership alone is not treated as proof of loaded state. The state remains `unknown` until a backend-specific adapter can verify it.
 
-A successful health/catalog check is not proof of generation. An operator can explicitly call `POST /api/models/generation-check`. This runs one short bounded local generation, discards the generated text, and returns only verification status, model identity, elapsed time and a normalized error. It never runs during application startup or ordinary status polling.
+A successful health/catalog check is not proof of generation. In a trusted local development environment, an operator can explicitly call `POST /api/models/generation-check`. This runs one short bounded local generation, discards the generated text, and returns only verification status, model identity, elapsed time and a normalized error. It never runs during application startup or ordinary status polling; the route returns 404 outside `development`, `local` or `test` environments.
 
 ## Modes and capabilities
 
 - `INFERENCE_MODE=mock` with `INFERENCE_BACKEND=mock`: deterministic demo only. Responses are labelled **DEMO MOCK — NOT AN AI MODEL**. It reports no inference service, no catalog match, no loaded model and no generation verification.
 - `INFERENCE_MODE=local`: uses only the configured private/local endpoint. Public hosted endpoints are rejected by settings validation. There is no hosted or mock fallback.
-- `LLM_MODEL` is trimmed, non-empty, limited to 256 characters and rejects control characters.
+- `LLM_MODEL` is a runtime model identifier, not an artifact filename or filesystem path. It is trimmed, non-empty, limited to 256 characters and rejects control characters/path segments.
+- Runtime model IDs are sanitized before use; model catalog lists and filesystem paths are not returned by the public status endpoints.
 - `LLM_BASE_URL` must be an absolute private/local HTTP(S) URL and cannot contain embedded credentials, query parameters or fragments.
 
 ## Model profiles and capability truth

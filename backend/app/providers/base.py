@@ -43,10 +43,10 @@ class ProviderHealth(BaseModel):
     backend: str
     provider_available: bool
     inference_service_available: bool
+    inference_service_healthy: bool = False
     model_catalog_match: bool = False
     model_load_state: Literal["loaded", "not_loaded", "unknown"] = "unknown"
     model_loaded: bool = False
-    generation_verified: bool = False
     configured_model: str | None = None
     actual_model: str | None = None
     available_models: list[str] = Field(default_factory=list)
@@ -60,6 +60,7 @@ class ProviderHealth(BaseModel):
         return (
             self.mode == "local"
             and self.inference_service_available
+            and self.inference_service_healthy
             and self.model_catalog_match
             and self.model_loaded
         )

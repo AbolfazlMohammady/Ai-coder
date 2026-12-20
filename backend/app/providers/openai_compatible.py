@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from time import perf_counter
 from typing import Any
 from urllib.parse import urlparse
@@ -20,6 +21,25 @@ from app.providers.metrics import (
     INFERENCE_TIME_TO_FIRST_TOKEN,
     normalize_backend,
 )
+
+
+def _safe_model_id(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip()
+    if not normalized or len(normalized) > 256:
+        return None
+    if any(ord(char) < 32 or ord(char) == 127 for char in normalized):
+        return None
+    if normalized.startswith(("/", ".", "\\")) or "\\" in normalized:
+        return None
+    if len(normalized) >= 2 and normalized[0].isalpha() and normalized[1] == ":":
+        return None
+    if any(part in {".", ".."} for part in normalized.split("/")):
+        return None
+    if normalized.lower().endswith((".gguf", ".safetensors", ".bin", ".pt", ".pth")):
+        return None
+    return normalized
 
 
 class ProviderError(RuntimeError):
@@ -120,7 +140,10 @@ class OpenAICompatibleProvider:
             return self._failed_status(
                 configured_model,
                 "inference_endpoint_not_found",
-                "The configured local inference service does not expose the model catalog endpoint.",
+                (
+                    "The configured local inference service does not expose "
+                    "the model catalog endpoint."
+                ),
                 service_available=True,
             )
         if response.status_code == 429:
@@ -166,11 +189,11 @@ class OpenAICompatibleProvider:
 
         model_ids = sorted(
             {
-                entry["id"].strip()
+                safe_id
                 for entry in entries
                 if isinstance(entry, dict)
-                and isinstance(entry.get("id"), str)
-                and entry["id"].strip()
+                for safe_id in (_safe_model_id(entry.get("id")),)
+                if safe_id is not None
             }
         )
         catalog_match = configured_model in model_ids
@@ -188,6 +211,7 @@ class OpenAICompatibleProvider:
         )
         model_load_state = "not_loaded" if not catalog_match else "unknown"
         model_loaded = False
+        inference_service_healthy = True
         error_code = None
         message = None
 
@@ -198,14 +222,21 @@ class OpenAICompatibleProvider:
                 "from its model catalog."
             )
         elif self._backend in {"llama.cpp", "vllm", "sglang"}:
-            # These server processes expose only the model currently configured
-            # for serving through their OpenAI-compatible model catalog.
-            model_load_state = "loaded"
-            model_loaded = True
+            (
+                model_load_state,
+                model_loaded,
+                load_error,
+                inference_service_healthy,
+            ) = await self._runtime_load_state()
+            if load_error:
+                error_code, message = load_error
         elif self._backend == "ollama":
-            model_load_state, model_loaded, load_error = await self._ollama_load_state(
-                configured_model
-            )
+            (
+                model_load_state,
+                model_loaded,
+                load_error,
+                inference_service_healthy,
+            ) = await self._ollama_load_state(configured_model)
             if load_error:
                 error_code, message = load_error
         else:
@@ -220,10 +251,10 @@ class OpenAICompatibleProvider:
             backend=self._backend,
             provider_available=True,
             inference_service_available=True,
+            inference_service_healthy=inference_service_healthy,
             model_catalog_match=catalog_match,
             model_load_state=model_load_state,
             model_loaded=model_loaded,
-            generation_verified=False,
             configured_model=configured_model,
             actual_model=actual_model,
             available_models=visible_models,
@@ -232,9 +263,45 @@ class OpenAICompatibleProvider:
             message=message,
         )
 
+    async def _runtime_load_state(
+        self,
+    ) -> tuple[str, bool, tuple[str, str] | None, bool]:
+        """Require a successful runtime health endpoint in addition to catalog identity."""
+        api_root = self.base_url.removesuffix("/v1")
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as client:
+                response = await client.get(f"{api_root}/health", headers=self._headers)
+        except (httpx.TimeoutException, asyncio.TimeoutError):
+            return "unknown", False, (
+                "inference_timeout",
+                "The runtime model-readiness check timed out.",
+            ), False
+        except httpx.HTTPError:
+            return "unknown", False, (
+                "model_load_state_unknown",
+                "The runtime is reachable, but its model-readiness state could not be verified.",
+            ), False
+
+        if response.status_code == 200:
+            return "loaded", True, None, True
+        if response.status_code >= 500:
+            return "not_loaded", False, (
+                "model_not_loaded",
+                "The inference runtime is reachable but its model is not ready to serve requests.",
+            ), False
+        if response.status_code in {401, 403}:
+            return "unknown", False, (
+                "inference_auth_failed",
+                "The runtime rejected the model-readiness check credentials.",
+            ), False
+        return "unknown", False, (
+            "model_load_state_unknown",
+            "The runtime does not provide verifiable model-readiness evidence.",
+        ), False
+
     async def _ollama_load_state(
         self, configured_model: str
-    ) -> tuple[str, bool, tuple[str, str] | None]:
+    ) -> tuple[str, bool, tuple[str, str] | None, bool]:
         """Ollama's OpenAI /models lists installed models; /api/ps lists loaded models."""
         api_root = self.base_url.removesuffix("/v1")
         try:
@@ -244,31 +311,31 @@ class OpenAICompatibleProvider:
             return "unknown", False, (
                 "inference_timeout",
                 "The runtime model-load status check timed out.",
-            )
+            ), False
         except httpx.HTTPError:
             return "unknown", False, (
                 "model_load_state_unknown",
                 "The runtime is reachable, but its loaded-model status could not be verified.",
-            )
+            ), False
 
         if response.status_code != 200:
             return "unknown", False, (
                 "model_load_state_unknown",
                 "The runtime is reachable, but its loaded-model status endpoint is unavailable.",
-            )
+            ), False
         try:
             payload = response.json()
         except ValueError:
             return "unknown", False, (
                 "inference_protocol_error",
                 "The runtime returned an invalid loaded-model status.",
-            )
+            ), False
         entries = payload.get("models") if isinstance(payload, dict) else None
         if not isinstance(entries, list):
             return "unknown", False, (
                 "inference_protocol_error",
                 "The runtime returned an invalid loaded-model status.",
-            )
+            ), False
         loaded_ids = {
             value.strip()
             for item in entries
@@ -286,6 +353,7 @@ class OpenAICompatibleProvider:
                 "configured_model_not_loaded",
                 "The configured model is installed but is not currently loaded by the runtime.",
             ),
+            True,
         )
 
     def _failed_status(
@@ -303,6 +371,7 @@ class OpenAICompatibleProvider:
             # Runtime reachability is reported independently below.
             provider_available=True,
             inference_service_available=service_available,
+            inference_service_healthy=False,
             model_catalog_match=False,
             model_load_state="unknown",
             model_loaded=False,
@@ -321,7 +390,11 @@ class OpenAICompatibleProvider:
         """Explicitly verify real generation without returning or logging model output."""
         started = perf_counter()
         status = await self.health_status()
-        if not status.model_catalog_match:
+        if (
+            not status.inference_service_available
+            or not status.inference_service_healthy
+            or not status.model_catalog_match
+        ):
             return GenerationVerification(
                 verified=False,
                 model_id=settings.llm_model,
@@ -333,16 +406,25 @@ class OpenAICompatibleProvider:
         output_chars = 0
         try:
             options = GenerationOptions(temperature=0, top_p=1, max_tokens=16)
-            async for piece in self.stream(
+            stream = self.stream(
                 [
                     {
                         "role": "user",
-                        "content": "Reply with a short greeting. This is an inference connectivity check.",
+                        "content": (
+                            "Reply with a short greeting. "
+                            "This is an inference connectivity check."
+                        ),
                     }
                 ],
                 options,
-            ):
-                output_chars += len(piece)
+            )
+            async with aclosing(stream) as token_stream:
+                async for piece in token_stream:
+                    output_chars += len(piece)
+                    if output_chars > 8192:
+                        raise ProviderProtocolError(
+                            "The local model smoke test exceeded its output bound."
+                        )
             if output_chars == 0:
                 raise ProviderProtocolError(
                     "The local model completed without returning generated text."
@@ -446,7 +528,7 @@ class OpenAICompatibleProvider:
             outcome = "error"
             error_code = exc.code
             raise
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, GeneratorExit):
             outcome = "cancelled"
             error_code = "cancelled"
             raise
@@ -488,6 +570,16 @@ class OpenAICompatibleProvider:
                         raise ProviderProtocolError(
                             "The local model server emitted a non-object SSE event."
                         )
+                    reported_model = chunk.get("model")
+                    if reported_model is not None:
+                        if not isinstance(reported_model, str):
+                            raise ProviderProtocolError(
+                                "The local model server emitted an invalid model identity."
+                            )
+                        if reported_model.strip() != settings.llm_model:
+                            raise ProviderProtocolError(
+                                "The local model server responded with a different model identity."
+                            )
                     choices = chunk.get("choices")
                     if not isinstance(choices, list):
                         raise ProviderProtocolError(

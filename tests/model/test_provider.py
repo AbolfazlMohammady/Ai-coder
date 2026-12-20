@@ -162,7 +162,6 @@ async def test_concurrency_is_bounded_and_cancel_releases_slot(monkeypatch):
     assert peak == 1
 
 
-
 @pytest.mark.asyncio
 async def test_queue_wait_is_bounded_and_reports_overload(monkeypatch):
     entered = asyncio.Event()
@@ -188,6 +187,26 @@ async def test_queue_wait_is_bounded_and_reports_overload(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_stream_rejects_a_different_reported_model_identity(monkeypatch):
+    async def handler(request):
+        return httpx.Response(
+            200,
+            text=(
+                'data: {"model":"unexpected-model","choices":[{"delta":{"content":"wrong"}}]}\n\n'
+                "data: [DONE]\n\n"
+            ),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    provider = make_provider(monkeypatch, handler)
+    with pytest.raises(ProviderProtocolError, match="different model identity"):
+        _ = [
+            part
+            async for part in provider.stream([{"role": "user", "content": "hi"}])
+        ]
+
+
+@pytest.mark.asyncio
 async def test_generation_smoke_test_executes_real_stream_and_discards_output(monkeypatch):
     requests = []
 
@@ -195,6 +214,8 @@ async def test_generation_smoke_test_executes_real_stream_and_discards_output(mo
         requests.append(request)
         if request.url.path == "/v1/models":
             return httpx.Response(200, json={"data": [{"id": "small-local-test"}]})
+        if request.url.path == "/health":
+            return httpx.Response(200)
         if request.url.path == "/v1/chat/completions":
             return httpx.Response(
                 200,
@@ -218,9 +239,65 @@ async def test_generation_smoke_test_executes_real_stream_and_discards_output(mo
     assert result.elapsed_ms is not None
     assert [request.url.path for request in requests] == [
         "/v1/models",
+        "/health",
         "/v1/chat/completions",
     ]
     assert "hello" not in result.model_dump_json()
+
+
+@pytest.mark.asyncio
+async def test_generation_smoke_test_does_not_run_when_runtime_is_unhealthy(monkeypatch):
+    requests = []
+
+    async def handler(request):
+        requests.append(request.url.path)
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "small-local-test"}]})
+        if request.url.path == "/health":
+            return httpx.Response(503)
+        return httpx.Response(200, text="unexpected generation")
+
+    provider = make_provider(monkeypatch, handler)
+    from app.providers import openai_compatible
+
+    monkeypatch.setattr(openai_compatible.settings, "inference_backend", "llama.cpp")
+    result = await provider.generation_smoke_test()
+
+    assert result.verified is False
+    assert result.error_code == "model_not_loaded"
+    assert requests == ["/v1/models", "/health"]
+
+
+@pytest.mark.asyncio
+async def test_generation_smoke_test_bounds_output_and_closes_stream(monkeypatch):
+    requests = []
+
+    async def handler(request):
+        requests.append(request.url.path)
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "small-local-test"}]})
+        if request.url.path == "/health":
+            return httpx.Response(200)
+        if request.url.path == "/v1/chat/completions":
+            return httpx.Response(
+                200,
+                text=(
+                    'data: {"choices":[{"delta":{"content":"' + ("x" * 9000) + '"}}]}\n\n'
+                    "data: [DONE]\n\n"
+                ),
+                headers={"content-type": "text/event-stream"},
+            )
+        return httpx.Response(404)
+
+    provider = make_provider(monkeypatch, handler)
+    from app.providers import openai_compatible
+
+    monkeypatch.setattr(openai_compatible.settings, "inference_backend", "llama.cpp")
+    result = await provider.generation_smoke_test()
+
+    assert result.verified is False
+    assert result.error_code == "inference_protocol_error"
+    assert requests == ["/v1/models", "/health", "/v1/chat/completions"]
 
 
 @pytest.mark.asyncio

@@ -1,25 +1,43 @@
 schema_version: 1
 model:
   id: owner-supplied/local-gguf
+  source_url: "<official publisher repository or immutable release URL>"
   revision: "<immutable publisher revision or commit SHA>"
-  sha256: "<verified SHA-256 of exact GGUF file>"
-  license: "<verified license identifier>"
-  license_url: "<upstream license URL>"
+  sha256: "<verified SHA-256 of the exact GGUF artifact>"
+  license: "<verified SPDX identifier or publisher license name>"
+  license_url: "<official license URL>"
   attribution: "<required publisher attribution>"
   artifact:
     path: "models/gguf/<filename>.gguf"
     format: GGUF
-    architecture: "<inspect from GGUF metadata>"
-    quantization: "<verified quantization, e.g. Q4_K_M>"
+    size_bytes: null
+    architecture: "<inspect and verify from GGUF metadata>"
+    quantization: "<inspect and verify exact quantization, e.g. Q4_K_M>"
   runtime:
     engine: llama.cpp
-    image: "<immutable release tag or digest>"
-    context_cap: 4096
-    capabilities: [text, streaming]
+    version: "<verified llama.cpp release/commit>"
+    image: "<immutable image tag or digest matching runtime version>"
+    context_cap: null
+    capabilities:
+      - text
+      - streaming
+    capability_evidence: "<runtime/model conformance test reference>"
   resources:
     expected_ram_gib: null
-    expected_vram_gib: 0
-    estimate_basis: "Unmeasured; calculate from artifact, KV cache, runtime overhead and concurrency."
+    expected_vram_gib: null
+    estimate_basis: "<unmeasured estimate methodology and assumptions>"
+    measured_ram_gib: null
+    measured_vram_gib: null
+    measured_on_hardware: null
 verification:
   status: not_verified
+  source_revision_verified: false
+  license_and_attribution_verified: false
+  artifact_sha256_verified: false
+  architecture_verified: false
+  quantization_verified: false
+  runtime_compatibility_verified: false
+  capability_conformance_verified: false
   benchmark_evidence: null
+  verified_at: null
+  verified_by: null

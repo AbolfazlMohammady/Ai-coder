@@ -29,11 +29,11 @@ async def test_mock_is_available_but_never_reports_a_loaded_model():
 
     assert status.provider_available is True
     assert status.inference_service_available is False
+    assert status.inference_service_healthy is False
     assert status.model_catalog_match is False
     assert status.model_load_state == "not_loaded"
     assert status.model_loaded is False
     assert status.ready is False
-    assert status.generation_verified is False
     assert status.demo is True
     assert status.error_code == "demo_mode"
     assert status.capabilities.text_streaming is False
@@ -42,13 +42,19 @@ async def test_mock_is_available_but_never_reports_a_loaded_model():
 @pytest.mark.asyncio
 async def test_local_status_reports_exact_configured_model_identity(monkeypatch):
     async def handler(request):
-        assert request.url.path == "/v1/models"
-        return httpx.Response(200, json={"data": [{"id": "model-a"}, {"id": "model-b"}]})
+        if request.url.path == "/v1/models":
+            return httpx.Response(
+                200, json={"data": [{"id": "model-a"}, {"id": "model-b"}]}
+            )
+        if request.url.path == "/health":
+            return httpx.Response(200)
+        return httpx.Response(404)
 
     status = await make_provider(monkeypatch, handler).health_status()
 
     assert status.provider_available is True
     assert status.inference_service_available is True
+    assert status.inference_service_healthy is True
     assert status.model_catalog_match is True
     assert status.model_load_state == "loaded"
     assert status.model_loaded is True
@@ -56,7 +62,6 @@ async def test_local_status_reports_exact_configured_model_identity(monkeypatch)
     assert status.actual_model == "model-a"
     assert status.available_models == ["model-a", "model-b"]
     assert status.ready is True
-    assert status.generation_verified is False
     assert status.capabilities.text_streaming is True
     assert status.capabilities.cooperative_cancellation is True
     assert status.capabilities.tool_calls is False
@@ -77,11 +82,49 @@ async def test_configured_model_after_catalog_preview_limit_is_still_detected(mo
     monkeypatch.setattr(openai_compatible.settings, "llm_model", "model-z")
     status = await provider.health_status()
 
+    assert status.inference_service_healthy is True
     assert status.model_catalog_match is True
     assert status.model_loaded is True
     assert status.actual_model == "model-z"
     assert "model-z" in status.available_models
     assert len(status.available_models) == 32
+
+
+@pytest.mark.asyncio
+async def test_catalog_match_without_healthy_runtime_is_not_ready(monkeypatch):
+    async def handler(request):
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "model-a"}]})
+        if request.url.path == "/health":
+            return httpx.Response(503)
+        return httpx.Response(404)
+
+    status = await make_provider(monkeypatch, handler).health_status()
+
+    assert status.provider_available is True
+    assert status.inference_service_available is True
+    assert status.inference_service_healthy is False
+    assert status.model_catalog_match is True
+    assert status.model_load_state == "not_loaded"
+    assert status.model_loaded is False
+    assert status.ready is False
+    assert status.error_code == "model_not_loaded"
+
+
+@pytest.mark.asyncio
+async def test_runtime_model_catalog_paths_are_not_exposed_as_model_ids(monkeypatch):
+    async def handler(request):
+        if request.url.path == "/v1/models":
+            return httpx.Response(
+                200, json={"data": [{"id": "/models/private/model.gguf"}]}
+            )
+        return httpx.Response(200)
+
+    status = await make_provider(monkeypatch, handler).health_status()
+
+    assert status.model_catalog_match is False
+    assert status.actual_model is None
+    assert status.available_models == []
 
 
 @pytest.mark.asyncio
@@ -93,6 +136,7 @@ async def test_local_service_up_but_configured_model_missing_is_not_ready(monkey
 
     assert status.provider_available is True
     assert status.inference_service_available is True
+    assert status.inference_service_healthy is True
     assert status.model_catalog_match is False
     assert status.model_load_state == "not_loaded"
     assert status.model_loaded is False
@@ -110,8 +154,11 @@ async def test_generic_openai_compatible_catalog_is_not_misreported_as_loaded(mo
     async def handler(request):
         return httpx.Response(200, json={"data": [{"id": "model-a"}]})
 
-    status = await make_provider(monkeypatch, handler).health_status()
+    make_provider(monkeypatch, handler)
+    monkeypatch.setattr(openai_compatible.settings, "inference_backend", "openai-compatible")
+    status = await OpenAICompatibleProvider().health_status()
 
+    assert status.inference_service_healthy is True
     assert status.model_catalog_match is True
     assert status.model_load_state == "unknown"
     assert status.model_loaded is False
@@ -133,7 +180,10 @@ async def test_ollama_loaded_state_uses_native_process_catalog(monkeypatch):
             return httpx.Response(200, json={"models": [{"name": "model-a"}]})
         return httpx.Response(404)
 
-    status = await make_provider(monkeypatch, handler).health_status()
+    make_provider(monkeypatch, handler)
+    monkeypatch.setattr(openai_compatible.settings, "llm_base_url", "http://ollama:11434/v1")
+    monkeypatch.setattr(openai_compatible.settings, "inference_backend", "ollama")
+    status = await OpenAICompatibleProvider().health_status()
 
     assert status.model_catalog_match is True
     assert status.model_load_state == "loaded"
@@ -163,6 +213,7 @@ async def test_local_health_failures_are_normalized(
     # Adapter selection is independent of whether the runtime can serve requests.
     assert status.provider_available is True
     assert status.inference_service_available is service_available
+    assert status.inference_service_healthy is False
     assert status.model_loaded is False
     assert status.error_code == error_code
     assert status.message
@@ -191,6 +242,7 @@ async def test_local_transport_failure_is_normalized(monkeypatch):
 
     assert status.provider_available is True
     assert status.inference_service_available is False
+    assert status.inference_service_healthy is False
     assert status.error_code == "inference_unavailable"
     assert status.message == "The configured local inference service could not be reached."
 
@@ -226,6 +278,7 @@ async def test_model_status_routes_expose_load_and_capability_evidence(monkeypat
                 backend="llama.cpp",
                 provider_available=True,
                 inference_service_available=True,
+                inference_service_healthy=True,
                 model_catalog_match=True,
                 model_load_state="loaded",
                 model_loaded=True,
@@ -239,6 +292,7 @@ async def test_model_status_routes_expose_load_and_capability_evidence(monkeypat
             return {"verified": True, "model_id": "model-a"}
 
     monkeypatch.setattr(models, "get_chat_provider", lambda: FakeProvider())
+    monkeypatch.setattr(models.settings, "environment", "development")
 
     active = await models.active_model()
     ready = await models.model_readiness()
@@ -249,9 +303,57 @@ async def test_model_status_routes_expose_load_and_capability_evidence(monkeypat
     assert active["model_load_state"] == "loaded"
     assert active["actual_model"] == "model-a"
     assert active["deployment"] == "self-hosted"
+    assert active["healthy"] is True
+    assert active["label"] == "LOCAL MODEL READY"
     assert "base_url" not in active
+    assert "available_models" not in active
     assert ready["inference_service_available"] is True
+    assert ready["inference_service_healthy"] is True
     assert ready["configured_model"] == "model-a"
     assert ready["actual_model"] == "model-a"
     assert ready["capabilities"]["text_streaming"] is True
     assert smoke["verified"] is True
+
+
+@pytest.mark.asyncio
+async def test_active_model_does_not_call_offline_runtime_healthy(monkeypatch):
+    from app.providers.base import ProviderHealth
+    from app.routers import models
+
+    class OfflineProvider:
+        async def health_status(self):
+            return ProviderHealth(
+                mode="local",
+                backend="llama.cpp",
+                provider_available=True,
+                inference_service_available=False,
+                inference_service_healthy=False,
+                model_catalog_match=False,
+                model_load_state="unknown",
+                model_loaded=False,
+                configured_model="model-a",
+            )
+
+    monkeypatch.setattr(models, "get_chat_provider", lambda: OfflineProvider())
+
+    active = await models.active_model()
+
+    assert active["provider_available"] is True
+    assert active["inference_service_available"] is False
+    assert active["inference_service_healthy"] is False
+    assert active["healthy"] is False
+    assert active["ready"] is False
+    assert active["label"] == "LOCAL INFERENCE — NOT READY"
+
+
+@pytest.mark.asyncio
+async def test_generation_check_is_hidden_outside_local_development(monkeypatch):
+    from fastapi import HTTPException
+    from app.routers import models
+
+    monkeypatch.setattr(models.settings, "environment", "production")
+
+    with pytest.raises(HTTPException) as error:
+        await models.generation_check()
+
+    assert error.value.status_code == 404

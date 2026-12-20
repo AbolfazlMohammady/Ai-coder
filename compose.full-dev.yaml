@@ -1,0 +1,171 @@
+# Opt-in full development stack.
+# Usage: docker compose -f compose.yaml -f compose.full-dev.yaml --profile full-dev up -d --build
+services:
+  db:
+    profiles: ["full-dev"]
+
+  api:
+    environment:
+      INFERENCE_MODE: ${INFERENCE_MODE:-mock}
+      INFERENCE_BACKEND: ${INFERENCE_BACKEND:-mock}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      BACKGROUND_DISPATCHER_ENABLED: "true"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  migrate:
+    build:
+      context: ./backend
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://ai_coder:change_this_local_password@db:5432/ai_coder}
+      INFERENCE_MODE: mock
+      INFERENCE_BACKEND: mock
+      CELERY_BROKER_URL: redis://redis:6379/0
+    command: ["python", "-m", "alembic", "-c", "/app/alembic.ini", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [app]
+    profiles: ["full-dev"]
+    restart: "no"
+
+  redis:
+    image: redis:7.4.2-alpine
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [app]
+    profiles: ["full-dev"]
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ./backend
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://ai_coder:change_this_local_password@db:5432/ai_coder}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      INFERENCE_MODE: mock
+      INFERENCE_BACKEND: mock
+      BACKGROUND_DISPATCHER_ENABLED: "false"
+      AGENT_WORKER_ENABLED: "false"
+    command:
+      - celery
+      - -A
+      - app.jobs.celery_app:celery_app
+      - worker
+      - --loglevel=INFO
+      - --queues=knowledge
+      - --concurrency=2
+      - --hostname=knowledge@%h
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks: [app]
+    profiles: ["full-dev"]
+    restart: unless-stopped
+
+  flower:
+    image: mher/flower:2.0.1
+    command:
+      - --broker=redis://redis:6379/0
+      - --address=0.0.0.0
+      - --port=5555
+    ports:
+      - "127.0.0.1:${FLOWER_PORT:-5555}:5555"
+    depends_on:
+      redis:
+        condition: service_healthy
+      worker:
+        condition: service_started
+    networks: [app]
+    profiles: ["full-dev"]
+    restart: unless-stopped
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    environment:
+      DATA_SOURCE_URI: db:5432/${POSTGRES_DB:-ai_coder}?sslmode=disable
+      DATA_SOURCE_USER: ${POSTGRES_USER:-ai_coder}
+      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:-change_this_local_password}
+    expose: ["9187"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [app]
+    profiles: ["full-dev"]
+    restart: unless-stopped
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.67.0
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    expose: ["9121"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks: [app]
+    profiles: ["full-dev"]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    depends_on:
+      api:
+        condition: service_healthy
+      postgres-exporter:
+        condition: service_started
+      redis-exporter:
+        condition: service_started
+    networks: [app]
+    profiles: ["full-dev"]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-local-dev-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_HTTP_ADDR: 0.0.0.0
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      prometheus:
+        condition: service_started
+    networks: [app]
+    profiles: ["full-dev"]
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  prometheus_data:
+  grafana_data:

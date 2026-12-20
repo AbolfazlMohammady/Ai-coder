@@ -9,6 +9,7 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.jobs.contracts import JobSubmission
@@ -47,16 +48,30 @@ async def enqueue_text_ingestion(
         ).with_for_update()
     )
     if source is None:
-        source = KnowledgeSource(
+        candidate = KnowledgeSource(
             scope_type=scope.scope.value, scope_id=scope.scope_id,
             owner_user_id=scope.owner_user_id, filename=filename.strip(),
             media_type=media_type.split(";", 1)[0].strip().lower(),
             size_bytes=size_bytes, sha256=sha256.lower(), parser_status="processing",
             parser_error=None, source_metadata=metadata or {}, pending_text=text,
         )
-        session.add(source)
-        await session.flush()
-    elif source.parser_status in {"indexed", "empty"}:
+        try:
+            async with session.begin_nested():
+                session.add(candidate)
+                await session.flush()
+            source = candidate
+        except IntegrityError:
+            # A concurrent request won the scope+digest unique constraint.
+            source = await session.scalar(
+                select(KnowledgeSource).where(
+                    KnowledgeSource.scope_type == scope.scope.value,
+                    KnowledgeSource.scope_id == scope.scope_id,
+                    KnowledgeSource.sha256 == sha256.lower(),
+                ).with_for_update()
+            )
+            if source is None:
+                raise
+    if source.parser_status in {"indexed", "empty"}:
         return source, None
     else:
         source.parser_status = "processing"

@@ -1,31 +1,80 @@
 # Agent 04 — Frontend / Product Design / Figma
 
 **Role:** Product design, React UI and Figma design collaboration  
-**Previous milestone:** Chat interface redesign and frontend docs delivered (reported; source and docs present).  
-**Current cycle:** CYCLE-02 — Claude-Inspired UI Polish + Figma Source of Truth  
-**Status:** IN_PROGRESS
+**Previous milestone:** Chat interface redesign and frontend docs delivered.  
+**Current cycle:** CYCLE-02 — Final Integration & Acceptance  
+**Status:** IMPLEMENTED_UNVERIFIED (frontend source and unit/contract tests integrated; build and Windows/browser acceptance blocked by dependency/network access)
 
-## Findings
-- `frontend/src/App.tsx` contains the main chat shell and real conversation/model endpoints.
-- API currently exposes conversations, messages, chat stream and active model only.
-- Projects, file uploads, actual agent-run timeline, approval, stop/cancel and model switching are not implemented in the backend yet.
-- Frontend build and browser screenshot verification have not been run.
+## Findings from CYCLE-02 review
 
-## CYCLE-02 tasks
-1. Use the connected Figma plugin to create an editable AI-Coder file with design system foundations and desktop/mobile frames: Chat empty state, active chat, expanded/collapsed sidebar, model status popover, responsive mobile navigation and settings shell. Record the actual Figma URL.
-2. Treat Claude as visual/interaction reference, not instruction to copy logo/trademark/assets. Achieve comparable calm layout, refined typography, whitespace, composer, sidebar, content width and states; preserve AI-Coder identity.
-3. Inspect the actual React app at desktop and mobile sizes. Fix measurable layout and accessibility issues; do not invent advanced backend capabilities.
-4. Refactor large App.tsx only where it reduces complexity; extract typed API client and chat hooks/components if practical without changing behavior.
-5. Add robust streaming states: connecting, streaming, completed, failed, empty response and disconnected API. Do not add a fake Stop button until backend cancellation endpoint exists.
-6. Add loading/empty/error states for conversation and model status; avoid false green/healthy status when endpoint unavailable.
-7. Add visual/unit tests under `tests/frontend/` and document screenshot/viewport verification steps.
+- Repository target is `main`; latest branch snapshot observed during final integration was `c666b7e20e2ba90383dfd4bc18e56f94e06c73b8`. Concurrent commits by other agents were preserved; the shared `AGENTS/STATUS.md` ledger is owned by Agent 01 and was not changed by Agent 04.
+- Current frontend uses React 19 + TypeScript + Vite and the existing conversation, message, chat-stream and active-model endpoints.
+- The backend exposes separate durable AgentRun routes under `/api/runs`, but the chat UI is not wired to that lifecycle. The frontend does not expose upload, Projects, approval, Skills/MCP registry, model catalog or model selection controls.
+- No dedicated frontend unit-test runner existed in `frontend/package.json`; CYCLE-02 adds tests using Node's built-in `node:test` under `tests/frontend/`.
+- Local `git status` could not be collected because this environment has no repository checkout and `git clone` failed at DNS resolution for `github.com`. The ZIP overlay was available and was reconciled against the live `main` file SHAs through GitHub. GitHub Git Data API commits are used only after re-fetching `main` and using an expected-SHA fast-forward ref update.
 
-## Acceptance criteria
-- Actual Figma file/frame URLs and tokens are documented.
-- `npm ci` and `npm run build` pass.
-- Chat works with actual current backend.
-- No fake Projects/Agent/MCP/Skills buttons are presented as functional.
-- Mobile and keyboard navigation are checked.
-- All tests under `tests/frontend/`.
+## CYCLE-02 implementation prepared
 
-**Figma assignment:** You are the only agent assigned to Figma. Main only; no branches/worktrees/PRs/force-push/destructive resets. Commit only with owner authorization.
+### Frontend source
+
+- Extracted typed API calls and normalized request errors into `frontend/src/api/client.ts`; the active-model type includes backend `mode`, `label` and `ready` metadata.
+- Added a framework-independent incremental SSE parser in `frontend/src/api/sse-parser.mjs` with TypeScript declarations in `sse-parser.d.mts`.
+- Extracted conversation/model/stream lifecycle state into `frontend/src/hooks/useChatWorkspace.ts`.
+- Updated `frontend/src/App.tsx` to use the hook and current backend contracts, with loading/empty/error states, model/API health status, retry controls, explicit stream states and mobile drawer behavior. The deterministic mock profile is explicitly identified as `DEMO MOCK — NOT AN AI MODEL`; the local profile uses its configured model name.
+- Added `frontend/src/styles.cycle02.css`; `frontend/src/main.tsx` imports it after the existing baseline `styles.css`.
+- No new runtime service, model, inference engine, background worker, hosted model API or npm dependency is introduced. No fake Stop button is shown.
+
+### Tests
+
+- Added `tests/frontend/sse-parser.test.mjs`.
+- Added `tests/frontend/frontend-contract.test.mjs`.
+- Added `tests/frontend/README.md` with automated and manual browser checks.
+- Added an npm `test` script using Node's built-in runner.
+
+### Figma
+
+Created editable Figma file:
+https://www.figma.com/design/OS7Gw2dSN3pUfB3a0J5so6/AI-Coder-CYCLE-02-Product-Design
+
+Created foundations/components and seven frames:
+- `3:17` Design Foundations
+- `3:65` Desktop / Chat Empty
+- `3:129` Desktop / Active Conversation
+- `3:192` Desktop / Collapsed Sidebar + Model Status Popover
+- `3:230` Mobile / Navigation Drawer
+- `3:274` Mobile / Chat
+- `3:304` Settings Shell
+
+Five local components were created: primary/secondary buttons, active/neutral chips and default composer. Screens and foundations are editable native layers, not a flattened screenshot.
+
+**Known Figma blocker:** the mobile-chat frame `3:274` has a clipped/duplicated header and an offset main content group. The fix was blocked by the Figma Starter-plan MCP call limit after the screenshot review. Do not mark the Figma acceptance criterion complete until that frame is corrected and reviewed.
+
+## Verification evidence
+
+Executed in the standalone patch workspace:
+
+```text
+node --test tests/frontend/*.test.mjs
+12 tests, 12 passed, 0 failed
+```
+
+Not executed:
+- `npm ci`
+- `npm run build` / TypeScript build
+- Docker Desktop end-to-end checks
+- Browser screenshots at 1440×960, 390×844 and 320×740
+- Real chat against the user's local Docker Desktop backend
+
+A complete Git clone and npm dependency installation were unavailable in this execution environment because DNS resolution for `github.com` and `registry.npmjs.org` failed. The patch files were integrated into the live `main` Git tree through the GitHub Git Data API after verifying their base file SHAs; see the integration commit recorded below. A local `git status` remains unavailable because there is no local checkout.
+
+## Remaining work / acceptance gates
+
+- [x] Reconcile the Agent 04 ZIP against current `main` and integrate only Agent 04-owned files; preserve the Agent 01 shared status ledger.
+- [ ] Correct and visually verify Figma mobile-chat frame `3:274`.
+- [ ] Run `npm ci` and `npm run build` in the complete repository (BLOCKED here: registry DNS unavailable and no package lock exists).
+- [x] Run the frontend Node unit/contract tests in the extracted integration workspace (12 passed, 0 failed); rerun from the complete repository after Windows checkout.
+- [ ] Run browser checks at desktop/mobile/narrow-mobile viewports.
+- [ ] Verify chat against the current Docker Desktop backend with a model explicitly configured by the owner.
+- [ ] Confirm no regressions with the shared test harness when Agent 06 publishes it.
+
+**Git policy:** `main` only. No branch, PR, worktree, force-push, reset, or cleanup was performed. Integration commit SHA: to be recorded in the follow-up ledger commit and final report. The shared `AGENTS/STATUS.md` remains Agent 01-owned.

@@ -1,73 +1,81 @@
 # Frontend Architecture
 
-**Status:** Implemented frontend shell and current API integration; advanced workspace capabilities remain planned.  
-**Date:** 2026-12-20
+**Status:** CYCLE-02 frontend implementation prepared; build and browser verification remain unverified.  
+**Target:** Windows 11 + Docker Desktop, local-first, resource-conscious.  
+**Branch policy:** main only; no commit/push performed.
 
-## Goals
+## Runtime stack
 
-- Keep the application chat-first and calm, with interaction quality inspired by modern AI workspaces without reproducing proprietary assets or branding.
-- Keep the frontend a typed React 19 + TypeScript application built with Vite.
-- Treat the FastAPI API as the source of truth. Do not invent capabilities at the UI layer.
-- Keep layout, navigation, conversation state, model status and presentation concerns separate enough to evolve without a framework migration.
-- Preserve English LTR today while keeping components and layout tokens compatible with a future locale/RTL provider.
+- React 19 + TypeScript + Vite.
+- Existing FastAPI HTTP/SSE API. No new runtime service or hosted LLM dependency is introduced.
+- Existing browser `fetch`, `ReadableStream`, `TextDecoder` and Node's built-in test runner; no additional runtime dependency.
 
-## Current structure
+## Frontend modules
 
+```text
+frontend/src/
+  App.tsx
+  main.tsx
+  styles.css
+  styles.cycle02.css
+  api/
+    client.ts
+    sse-parser.mjs
+    sse-parser.d.mts
+  hooks/
+    useChatWorkspace.ts
 ```
-frontend/
-  src/
-    App.tsx       # Current application shell, chat state and API orchestration
-    main.tsx      # React entry point and global stylesheet
-    styles.css    # Design tokens, layout, responsive and interaction styles
-```
 
-This is intentionally a small foundation. Extract components/hooks into dedicated modules when the corresponding domain contracts (projects, agent runs, attachments, settings) exist. Avoid creating abstractions for non-existent APIs.
+- `App.tsx` owns view composition and local UI-only state (navigation, search dialog, prompt and model popover).
+- `api/client.ts` owns typed HTTP calls, error normalization, and the chat streaming transport.
+- `api/sse-parser.mjs` owns incremental SSE framing and is deliberately framework-independent so it can be tested using Node built-ins.
+- `hooks/useChatWorkspace.ts` owns persisted workspace view state: conversations, messages, model metadata, API connection state, and stream lifecycle.
+- `styles.css` remains the existing baseline stylesheet. `styles.cycle02.css` contains additive status/loading/error and reduced-motion refinements.
 
-## Runtime boundaries
+## Backend contracts used
 
-- `VITE_API_URL` controls the FastAPI origin; an empty value uses same-origin proxying.
-- `GET /api/conversations` lists persisted conversations.
-- `POST /api/conversations` creates a conversation.
-- `GET /api/conversations/{id}/messages` loads its messages.
-- `POST /api/conversations/{id}/chat` streams Server-Sent Events using `data: {type:"delta",content:string}`, `data: {type:"error",message:string}`, and `data: {type:"done"}`.
-- `GET /api/models/active` reports the configured inference backend/model and endpoint health.
-- The frontend does not choose a model yet. It displays the active model/profile reported by the backend.
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/conversations` | Conversation history |
+| POST | `/api/conversations` | Create conversation (`{title}`) |
+| GET | `/api/conversations/{id}/messages` | Load persisted messages |
+| POST | `/api/conversations/{id}/chat` | SSE chat request (`{content}`) |
+| GET | `/api/models/active` | Active model/profile and health |
 
-## State ownership
+SSE event contract currently consumed:
 
-- Conversation list, active conversation, messages, prompt and streaming status are view state.
-- Persisted messages and conversation metadata remain backend-owned.
-- Active model metadata is fetched from the backend and is informational.
-- Search currently filters the loaded conversation list in the browser. It is not a server-side full-text search.
-- No client-side fake agent events or fabricated tool execution states are used.
+- `data: {"type":"delta","content":"..."}` — append assistant text.
+- `data: {"type":"error","message":"..."}` — fail the current response.
+- `data: {"type":"done"}` — terminal success marker.
 
-## Error and stream behavior
+The parser tolerates LF/CRLF/CR delimiters, fragmented network chunks, malformed frames, and a final event without the trailing blank line. The client treats a stream that ends without a `done` event as interrupted rather than silently successful.
 
-- API list/read/create failures are surfaced rather than silently pretending data exists.
-- Streaming errors are shown in a dismissible inline alert.
-- Stream deltas append to one assistant message while preserving prior messages.
-- Enter sends; Shift+Enter inserts a newline; IME composition is respected.
-- The current backend stream has no cancellation endpoint. The UI therefore does not present a non-functional stop button.
-- Empty assistant streams are not retained as successful visible messages after a stream failure.
+## Lifecycle and error model
+
+API connection state: `checking → connected | disconnected`.
+
+Stream state: `idle → connecting → streaming → completed | empty | failed`.
+
+The hook preserves already received text after a mid-stream failure and surfaces an inline error. An empty successful response is represented as `empty`, not as a blank assistant success. API model health is read from the active model endpoint; the send action is disabled unless that model is healthy and the API is connected.
+
+The backend now exposes a separate durable AgentRun API under `/api/runs`, but this chat UI does not consume that API yet. The chat streaming endpoint used by this composer remains request-bound, so the frontend intentionally does not display a nonfunctional Stop button. File uploads, Projects, Settings, MCP and Skills remain disabled/planned rather than simulated. The active-model response's `mode` and `label` fields are used to identify `DEMO MOCK — NOT AN AI MODEL` distinctly from a real local model.
+
+## Resource constraints
+
+- No new service, worker, database, inference engine, background poller or model weights are added.
+- Model status and conversation history are fetched on initial page load and on explicit retry/refresh.
+- The UI does not auto-download or load a model.
+- No new npm dependency is introduced for the streaming parser or tests.
 
 ## Accessibility and responsive behavior
 
-- Navigation and dialogs have accessible labels.
-- Disabled capabilities use native disabled buttons and an explicit planned label.
-- Focus-visible outlines are present for keyboard users.
-- Search dialog closes on Escape or backdrop click.
-- Sidebar becomes a dismissible mobile drawer below 760px.
-- Reduced-motion preferences are respected.
+- Existing 760px and 420px breakpoints are retained.
+- CYCLE-02 adds responsive layout for API banners and stream-status messages.
+- Search remains available via Ctrl/Cmd+K; Escape closes the search/model popover.
+- Enter sends except during IME composition; Shift+Enter inserts a newline.
+- Focus-visible behavior and reduced-motion rules remain in the base styles, with reduced-motion treatment extended for new status controls.
+- Planned capabilities are native disabled buttons with explanatory titles.
 
-## Extension points
+## Verification status
 
-Future work should introduce typed domains and dedicated components for:
-- authenticated workspaces and project selection;
-- model catalog and model-profile switching;
-- agent-run timeline, approvals, cancellation and replay;
-- file upload/preview and multimodal message parts;
-- skills, MCP servers, tools and integration permissions;
-- user preferences, locale and RTL;
-- memory inspection and governance.
-
-Each feature should be enabled only after a stable backend contract, authorization boundary and tests exist.
+The Node unit/contract tests under `tests/frontend/` were executed in the patch workspace. The Vite/TypeScript build and browser checks were not run because a full local clone and dependency installation were unavailable in this environment. See `AGENTS/AGENT-04.md` for exact evidence and limitations.

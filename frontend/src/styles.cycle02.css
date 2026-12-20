@@ -1,0 +1,110 @@
+/* CYCLE-02 frontend polish. Import after styles.css in main.tsx. */
+.history-state {
+  margin: 4px 9px 8px;
+  color: #898a80;
+  font-size: 10px;
+}
+.history-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 4px 8px 8px;
+  color: #984b43;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.history-error span { min-width: 0; flex: 1; }
+.history-error button,
+.text-action {
+  padding: 2px 5px;
+  color: #696a60;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  font-size: 10px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.history-error button:hover,
+.text-action:hover { background: #efefea; color: #303128; }
+.connection-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: min(790px, 100%);
+  margin: 0 auto 15px;
+  padding: 10px 12px;
+  color: #8d4b44;
+  background: #fbf3f1;
+  border: 1px solid #f0dedb;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.connection-banner span { min-width: 0; flex: 1; }
+.connection-banner button {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  color: #6a514d;
+  background: #fff;
+  border: 1px solid #ead8d5;
+  border-radius: 6px;
+  font-size: 10px;
+}
+.connection-banner button:hover { background: #f7e9e6; }
+.conversation-loading {
+  align-self: flex-start;
+  width: min(760px, 100%);
+  margin: 36px auto;
+  color: #898a80;
+  font-size: 12px;
+  text-align: center;
+}
+.stream-state {
+  margin: -14px 0 22px 43px;
+  color: #999a90;
+  font-size: 10px;
+}
+.empty-response {
+  margin: -12px 0 22px 43px;
+  color: #8a6c45;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.model-popover .text-action {
+  margin-top: 8px;
+  padding: 5px 2px;
+  color: #66675d;
+  text-align: left;
+}
+.model-popover .text-action:focus-visible,
+.connection-banner button:focus-visible,
+.history-error button:focus-visible {
+  outline: 2px solid #83866f;
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .connection-banner { width: 100%; margin-bottom: 10px; }
+  .stream-state, .empty-response { margin-left: 42px; }
+  .conversation-loading { margin-top: 20px; }
+}
+@media (max-width: 420px) {
+  .connection-banner { align-items: flex-start; font-size: 10px; }
+  .connection-banner button { padding: 4px 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connection-banner, .history-error, .text-action { transition: none !important; }
+}
+
+.demo-model-notice {
+  margin: 0 0 8px;
+  padding: 8px 9px;
+  color: #765d37;
+  background: #f8f3e8;
+  border: 1px solid #eee3cc;
+  border-radius: 6px;
+  font-size: 10px;
+  line-height: 1.5;
+}

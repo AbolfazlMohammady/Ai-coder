@@ -1,45 +1,51 @@
 # Frontend Interactions
 
-**Status:** Documents current behavior. Planned items are not implemented unless explicitly stated.  
-**Date:** 2026-12-20
+**Status:** CYCLE-02 behavior contract; browser verification pending.  
+**Backend source of truth:** current FastAPI API only.
 
-## Implemented
+## Implemented in the CYCLE-02 source patch
 
-| Surface | Interaction | Data/capability |
+| Surface | Behavior | Source/API |
 |---|---|---|
-| New chat | Creates and selects a conversation | `POST /api/conversations` |
-| Recent conversations | Loads and opens a conversation | `GET /api/conversations`, `GET /api/conversations/{id}/messages` |
-| Chat composer | Multiline input; Enter sends; Shift+Enter adds newline | Local input state |
-| Streaming answer | Appends server deltas into the active assistant message | `POST /api/conversations/{id}/chat` SSE |
-| Stream error | Shows dismissible inline error | SSE error event / request failure |
-| Conversation search | Opens with Ctrl/Cmd+K; filters loaded titles; Escape closes | Client-side filtering |
-| Sidebar | Collapses on desktop; drawer and backdrop on mobile | Local layout state |
-| Model profile display | Shows model, engine, deployment and endpoint health | `GET /api/models/active` |
-| Prompt suggestions | Places a starter prompt in the composer | Local input state |
+| New chat | Creates and activates a conversation | `POST /api/conversations` |
+| Recent conversations | Loading, empty and retryable error states | `GET /api/conversations` |
+| Open conversation | Loading state, persisted message list, mobile drawer close | `GET /api/conversations/{id}/messages` |
+| Composer | Multiline input; Enter sends; Shift+Enter adds newline; IME composition is respected | Local state |
+| Chat stream | Explicit connecting, streaming, completed, empty and failed states | `POST /api/conversations/{id}/chat` SSE |
+| Model status | Shows model/engine/deployment/health and explicit retry; mock mode is labelled `DEMO MOCK — NOT AN AI MODEL` | `GET /api/models/active` |
+| API availability | Checking, connected and disconnected states; retry control | Conversation/model endpoints |
+| Conversation search | Ctrl/Cmd+K opens; Escape/backdrop closes; filters loaded titles | Client-side filtering |
+| Navigation | Desktop collapse and mobile drawer/backdrop | Local state |
+| Suggestions | Prefill the composer | Local state |
 
-## Explicitly unavailable / planned
+## Explicitly not implemented
 
-| Surface | Why it is unavailable |
-|---|---|
-| Model switching | Current API exposes only active model metadata, not a catalog or selection endpoint |
-| Thinking effort selector | No reasoning-effort request contract |
-| Agent mode | No agent run lifecycle or agent-mode API |
-| Stop generation | No server cancellation endpoint or durable run identifier |
-| File/image attachments | No upload endpoint or message attachment contract |
-| Voice input | No audio capture/transcription contract |
-| Projects | No project/workspace endpoints |
-| Skills, tools and MCP | No registry or permission/connection endpoints |
-| Settings | No user preference/authentication API |
-| Dark theme | Initial light tokens only; no theme setting |
-| Edit/regenerate/copy message actions | Not yet implemented because message mutation/regeneration behavior has no backend contract
+| Capability | UI treatment | Reason |
+|---|---|---|
+| Stop/cancel chat generation | No Stop button | The current chat stream is request-bound; the separate durable AgentRun/cancel API is not wired to this chat UI |
+| File/image/voice input | Attach affordance disabled | No upload or audio contract |
+| Projects | Disabled / planned | No project endpoints |
+| Agent mode / activity timeline / approvals | Planned label only | Durable AgentRun APIs exist separately, but this frontend does not consume them yet |
+| Model switching / reasoning effort | Active profile is informational | No model catalog/selection or reasoning-effort endpoint |
+| Skills / tools / MCP | Disabled / planned | No registry/connection/permission endpoints |
+| Settings | Disabled / planned | No user settings/authentication API |
+| Dark theme | Not presented as an active setting | No theme preference API or implemented theme toggle |
 
-These entries remain visually disabled or absent. Do not replace them with no-op buttons.
+## Stream correctness details
 
-## Keyboard and responsive behavior
+- The SSE parser carries incomplete data between reads and supports LF, CRLF and CR delimiters.
+- Multiple `data:` lines are joined with a newline before JSON parsing.
+- Malformed and unsupported events are ignored without discarding subsequent valid events.
+- The client requires a terminal `done` event; early EOF is an error.
+- The assistant message is only retained as a success when non-empty output was received and the terminal event arrived.
+- If an error arrives after text has streamed, the partial response remains visible alongside the error notice.
 
-- Enter: send, except during IME composition.
-- Shift+Enter: newline.
-- Ctrl/Cmd+K: open conversation search.
-- Escape: close search/model information popover.
-- Below 760px: navigation opens as a drawer and closes after conversation selection.
-- Focus-visible outlines and reduced-motion behavior are provided by the design tokens/styles.
+## Keyboard and visual review checklist
+
+- `Enter`: send, unless an input method editor is composing text.
+- `Shift+Enter`: newline.
+- `Ctrl/Cmd+K`: open conversation search.
+- `Escape`: close search or the model popover.
+- Verify focus order, focus-visible outlines, modal labeling, drawer close behavior, reduced motion and 320px/390px/1440px viewports.
+
+A manual browser review is still required; automated static tests do not establish pixel-perfect layout or actual backend integration.

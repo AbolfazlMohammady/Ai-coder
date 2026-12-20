@@ -1,199 +1,79 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp,
-  Code2, Command, FileText, FolderKanban, Menu, MessageSquare, MoreHorizontal,
-  Paperclip, Plus, Search, Settings2, ShieldCheck, Sparkles, SquarePen, WandSparkles,
-  X, Zap
+  ArrowUp, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Code2,
+  FolderKanban, Menu, MessageSquare, MoreHorizontal, Plus, Search,
+  Settings2, ShieldCheck, Sparkles, SquarePen, WandSparkles, X, Zap
 } from "lucide-react";
-
-type Conversation = { id: string; title: string; created_at: string };
-type Message = { id: string; role: "user" | "assistant"; content: string };
-type ActiveModel = {
-  backend?: string;
-  model?: string;
-  base_url?: string;
-  healthy?: boolean;
-  deployment?: string;
-};
-
-const API = import.meta.env.VITE_API_URL ?? "";
+import { useChatWorkspace } from "./hooks/useChatWorkspace";
 
 function formatModelName(model?: string) {
-  if (!model) return "Model not configured";
+  if (!model) return "Model unavailable";
   return model.split("/").pop()?.replace(/[-_]/g, " ") ?? model;
 }
 
 export default function App() {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const workspace = useChatWorkspace();
+  const {
+    conversations, activeId, messages, model, apiState,
+    isLoadingHistory, isOpeningConversation, isSending,
+    historyError, modelError, chatError, streamState,
+    setChatError, refreshModel, retryConnection,
+    openConversation, createConversation, sendMessage
+  } = workspace;
+
   const [prompt, setPrompt] = useState("");
-  const [busy, setBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [model, setModel] = useState<ActiveModel | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [chatError, setChatError] = useState<string | null>(null);
   const [showSearch, setShowSearch] = useState(false);
   const [search, setSearch] = useState("");
   const [showModelInfo, setShowModelInfo] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const loadConversations = useCallback(async () => {
-    try {
-      const response = await fetch(`${API}/api/conversations`);
-      if (!response.ok) throw new Error("Could not load conversation history.");
-      setConversations(await response.json() as Conversation[]);
-      setLoadError(null);
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "The API is unavailable.");
-    }
-  }, []);
+  const filteredConversations = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    if (!query) return conversations;
+    return conversations.filter((conversation) => conversation.title.toLocaleLowerCase().includes(query));
+  }, [conversations, search]);
 
-  const loadModel = useCallback(async () => {
-    try {
-      const response = await fetch(`${API}/api/models/active`);
-      if (!response.ok) throw new Error("Model status is unavailable.");
-      setModel(await response.json() as ActiveModel);
-    } catch {
-      setModel(null);
-    }
-  }, []);
+  const modelLabel = model?.mode === "mock"
+    ? "DEMO MOCK"
+    : model?.model
+      ? formatModelName(model.model)
+      : model?.label ?? "Model unavailable";
+  const apiStatusLabel = apiState === "checking"
+    ? "Checking API"
+    : apiState === "connected"
+      ? "API connected"
+      : "API unavailable";
 
-  async function openConversation(id: string) {
-    setActiveId(id);
-    setChatError(null);
+  async function handleCreateConversation() {
     try {
-      const response = await fetch(`${API}/api/conversations/${id}/messages`);
-      if (!response.ok) throw new Error("Could not open this conversation.");
-      setMessages(await response.json() as Message[]);
-      if (window.matchMedia("(max-width: 760px)").matches) setSidebarOpen(false);
-    } catch (error) {
-      setChatError(error instanceof Error ? error.message : "Could not load messages.");
-    }
-  }
-
-  async function createConversation() {
-    try {
-      const response = await fetch(`${API}/api/conversations`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "New conversation" })
-      });
-      if (!response.ok) throw new Error("Could not create a conversation.");
-      const conversation = await response.json() as Conversation;
-      setConversations((items) => [conversation, ...items]);
-      setActiveId(conversation.id);
-      setMessages([]);
-      setChatError(null);
+      await createConversation();
       setPrompt("");
-      setSidebarOpen(false);
+      if (window.matchMedia("(max-width: 760px)").matches) setSidebarOpen(false);
       textareaRef.current?.focus();
     } catch (error) {
       setChatError(error instanceof Error ? error.message : "Could not create a conversation.");
     }
   }
 
-  async function sendMessage() {
+  async function handleSendMessage() {
     const content = prompt.trim();
-    if (!content || busy) return;
-
-    let id = activeId;
-    if (!id) {
-      try {
-        const response = await fetch(`${API}/api/conversations`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title: content.slice(0, 60) })
-        });
-        if (!response.ok) throw new Error("Could not create a conversation.");
-        const conversation = await response.json() as Conversation;
-        id = conversation.id;
-        setActiveId(id);
-        setConversations((items) => [conversation, ...items]);
-      } catch (error) {
-        setChatError(error instanceof Error ? error.message : "Could not start a conversation.");
-        return;
-      }
-    }
-
+    if (!content || isSending || !model?.healthy || apiState !== "connected") return;
     setPrompt("");
-    setBusy(true);
-    setChatError(null);
-    const streamingId = crypto.randomUUID();
-    setMessages((items) => [
-      ...items,
-      { id: crypto.randomUUID(), role: "user", content },
-      { id: streamingId, role: "assistant", content: "" }
-    ]);
+    const succeeded = await sendMessage(content);
+    if (!succeeded) textareaRef.current?.focus();
+  }
 
-    try {
-      const response = await fetch(`${API}/api/conversations/${id}/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content })
-      });
-      if (!response.ok || !response.body) {
-        const detail = await response.text().catch(() => "");
-        throw new Error(detail || "Unable to reach the AI service.");
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let streamFailure: string | null = null;
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split("\n\n");
-        buffer = events.pop() ?? "";
-
-        for (const event of events) {
-          const line = event.split("\n").find((part) => part.startsWith("data: "));
-          if (!line) continue;
-          let data: { type?: string; content?: string; message?: string };
-          try {
-            data = JSON.parse(line.slice(6)) as typeof data;
-          } catch {
-            continue;
-          }
-
-          if (data.type === "delta" && typeof data.content === "string") {
-            setMessages((items) => items.map((message) =>
-              message.id === streamingId
-                ? { ...message, content: message.content + data.content }
-                : message
-            ));
-          } else if (data.type === "error") {
-            streamFailure = data.message ?? "The model provider request failed.";
-          }
-        }
-      }
-
-      if (streamFailure) {
-        setChatError(streamFailure);
-        setMessages((items) => items.filter((message) => message.id !== streamingId || message.content.length > 0));
-      }
-      await loadConversations();
-    } catch (error) {
-      setChatError(error instanceof Error ? error.message : "Something went wrong.");
-      setMessages((items) => items.filter((message) => message.id !== streamingId || message.content.length > 0));
-    } finally {
-      setBusy(false);
-      requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }));
-    }
+  async function handleOpenConversation(id: string) {
+    const succeeded = await openConversation(id);
+    if (succeeded && window.matchMedia("(max-width: 760px)").matches) setSidebarOpen(false);
+    setShowSearch(false);
   }
 
   useEffect(() => {
-    void loadConversations();
-    void loadModel();
-  }, [loadConversations, loadModel]);
-
-  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages]);
+  }, [messages, streamState]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -211,11 +91,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  const filteredConversations = conversations.filter((conversation) =>
-    conversation.title.toLowerCase().includes(search.toLowerCase())
-  );
-  const modelLabel = model?.model ? formatModelName(model.model) : "Model unavailable";
-
   return (
     <div className="app-shell">
       {sidebarOpen && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
@@ -230,13 +105,10 @@ export default function App() {
           </button>
         </div>
 
-        <button className="new-chat" onClick={() => void createConversation()}>
-          <SquarePen size={16} />
-          <span>New chat</span>
-          <kbd>⌘ K</kbd>
+        <button className="new-chat" onClick={() => void handleCreateConversation()}>
+          <SquarePen size={16} /><span>New chat</span><kbd>⌘ K</kbd>
         </button>
-
-        <button className={`search-trigger ${showSearch ? "active" : ""}`} onClick={() => setShowSearch(true)}>
+        <button className="search-trigger" onClick={() => setShowSearch(true)}>
           <Search size={15} /><span>Search conversations</span><kbd>⌘ K</kbd>
         </button>
 
@@ -253,14 +125,25 @@ export default function App() {
 
         <div className="history-section">
           <div className="history-heading"><p className="nav-label">RECENT</p><span>{conversations.length}</span></div>
-          {loadError && <p className="inline-error">{loadError}</p>}
+          {isLoadingHistory && <p className="history-state">Loading conversations…</p>}
+          {historyError && (
+            <div className="history-error" role="alert">
+              <span>{historyError}</span>
+              <button onClick={() => void retryConnection()} aria-label="Retry loading conversations">Retry</button>
+            </div>
+          )}
           <div className="history-list">
             {filteredConversations.map((conversation) => (
-              <button key={conversation.id} className={`history-item ${activeId === conversation.id ? "selected" : ""}`} onClick={() => void openConversation(conversation.id)}>
+              <button
+                key={conversation.id}
+                className={`history-item ${activeId === conversation.id ? "selected" : ""}`}
+                onClick={() => void handleOpenConversation(conversation.id)}
+                disabled={isOpeningConversation}
+              >
                 <MessageSquare size={14} /><span>{conversation.title || "New conversation"}</span>
               </button>
             ))}
-            {!loadError && filteredConversations.length === 0 && (
+            {!isLoadingHistory && !historyError && filteredConversations.length === 0 && (
               <p className="history-empty">{search ? "No matching conversations" : "Your conversations will appear here"}</p>
             )}
           </div>
@@ -268,7 +151,9 @@ export default function App() {
 
         <div className="sidebar-bottom">
           <div className="sidebar-footnote"><ShieldCheck size={14} /><span>Self-hosted workspace</span></div>
-          <button className="nav-item disabled-nav" disabled title="Settings are not implemented yet"><Settings2 size={16} /><span>Settings</span><span className="soon">Planned</span></button>
+          <button className="nav-item disabled-nav" disabled title="Settings are not implemented yet">
+            <Settings2 size={16} /><span>Settings</span><span className="soon">Planned</span>
+          </button>
           <div className="profile">
             <div className="avatar">A</div>
             <div className="profile-copy"><strong>AI-Coder</strong><small>Personal workspace</small></div>
@@ -282,10 +167,15 @@ export default function App() {
           if (event.target === event.currentTarget) setShowSearch(false);
         }}>
           <section className="search-dialog" role="dialog" aria-modal="true" aria-label="Search conversations">
-            <div className="search-input-wrap"><Search size={17} /><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations..." /><kbd>ESC</kbd><button className="icon-button" onClick={() => setShowSearch(false)} aria-label="Close search"><X size={16} /></button></div>
+            <div className="search-input-wrap">
+              <Search size={17} />
+              <input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations..." />
+              <kbd>ESC</kbd>
+              <button className="icon-button" onClick={() => setShowSearch(false)} aria-label="Close search"><X size={16} /></button>
+            </div>
             <div className="search-results">
               {filteredConversations.map((conversation) => (
-                <button key={conversation.id} className="search-result" onClick={() => { void openConversation(conversation.id); setShowSearch(false); }}>
+                <button key={conversation.id} className="search-result" onClick={() => void handleOpenConversation(conversation.id)}>
                   <MessageSquare size={15} /><span>{conversation.title}</span><ChevronRight size={14} />
                 </button>
               ))}
@@ -301,30 +191,62 @@ export default function App() {
             <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={18} /></button>
             {!sidebarOpen && <button className="icon-button desktop-menu" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar"><Menu size={18} /></button>}
             <div className="model-control-wrap">
-              <button className="model-select" onClick={() => setShowModelInfo((value) => !value)} aria-expanded={showModelInfo}>
+              <button
+                className="model-select"
+                onClick={() => setShowModelInfo((value) => !value)}
+                aria-expanded={showModelInfo}
+                aria-label={`Active model: ${model?.label ?? modelLabel}`}
+                title={model?.label ?? modelLabel}
+              >
                 <span>{modelLabel}</span><ChevronDown size={14} />
               </button>
               {showModelInfo && (
                 <div className="model-popover">
                   <div className="model-popover-title">Active inference profile</div>
-                  <strong>{model?.model ?? "No model reported"}</strong>
+                  <strong>{model?.mode === "mock"
+                    ? model.label ?? "DEMO MOCK — NOT AN AI MODEL"
+                    : model?.model ?? model?.label ?? "No model reported"}</strong>
+                  {model?.mode === "mock" && (
+                    <p className="demo-model-notice" role="note">
+                      Deterministic demo responses. This is not a real AI model.
+                    </p>
+                  )}
                   <div className="model-meta-row"><span>Engine</span><span>{model?.backend ?? "Unknown"}</span></div>
                   <div className="model-meta-row"><span>Deployment</span><span>{model?.deployment ?? "Unknown"}</span></div>
-                  <div className="model-meta-row"><span>Endpoint health</span><span className={model?.healthy ? "health-good" : "health-bad"}>{model?.healthy ? "Connected" : "Unavailable"}</span></div>
+                  <div className="model-meta-row"><span>Endpoint health</span><span className={model?.healthy ? "health-good" : "health-bad"}>{model?.healthy ? "Healthy" : "Unavailable"}</span></div>
+                  {modelError && <p role="alert">{modelError}</p>}
                   <p>Model switching is not exposed by the current API.</p>
+                  <button className="text-action" onClick={() => void refreshModel()}>Refresh model status</button>
                 </div>
               )}
             </div>
           </div>
           <div className="topbar-right">
-            <span className={`connection-status ${model?.healthy ? "online" : "offline"}`}><i />{model?.healthy ? "Connected" : "Not connected"}</span>
+            <span className={`connection-status ${apiState === "connected" ? "online" : "offline"}`}>
+              <i />{apiStatusLabel}
+            </span>
             <span className="topbar-divider" />
             <span className="privacy-label"><ShieldCheck size={14} /> Private workspace</span>
           </div>
         </header>
 
         <section className={`conversation ${messages.length === 0 ? "empty-conversation" : ""}`}>
-          {messages.length === 0 ? (
+          {apiState === "disconnected" && (
+            <div className="connection-banner" role="alert">
+              <CircleHelp size={15} />
+              <span>Cannot reach the local AI-Coder API. Check Docker Desktop and the web/API containers.</span>
+              <button onClick={() => void retryConnection()}>Retry</button>
+            </div>
+          )}
+          {modelError && apiState !== "disconnected" && (
+            <div className="connection-banner" role="status">
+              <CircleHelp size={15} /><span>Model status could not be loaded.</span>
+              <button onClick={() => void refreshModel()}>Retry</button>
+            </div>
+          )}
+          {isOpeningConversation ? (
+            <div className="conversation-loading" role="status">Loading conversation…</div>
+          ) : messages.length === 0 ? (
             <div className="welcome">
               <div className="welcome-mark"><Sparkles size={19} /></div>
               <p className="eyebrow">YOUR SELF-HOSTED AI WORKSPACE</p>
@@ -333,11 +255,13 @@ export default function App() {
               <div className="suggestions">
                 <button onClick={() => setPrompt("Help me understand this codebase and map its architecture.")}>
                   <span className="suggestion-icon"><Code2 size={17} /></span>
-                  <span className="suggestion-copy"><b>Explore a codebase</b><small>Understand structure and architecture</small></span><ChevronRight size={15} className="suggestion-arrow" />
+                  <span className="suggestion-copy"><b>Explore a codebase</b><small>Understand structure and architecture</small></span>
+                  <ChevronRight size={15} className="suggestion-arrow" />
                 </button>
                 <button onClick={() => setPrompt("Help me design and implement a feature with tests.")}>
                   <span className="suggestion-icon"><Zap size={17} /></span>
-                  <span className="suggestion-copy"><b>Build a feature</b><small>Plan, implement and verify changes</small></span><ChevronRight size={15} className="suggestion-arrow" />
+                  <span className="suggestion-copy"><b>Build a feature</b><small>Plan, implement and verify changes</small></span>
+                  <ChevronRight size={15} className="suggestion-arrow" />
                 </button>
               </div>
             </div>
@@ -345,20 +269,32 @@ export default function App() {
             <div className="message-list">
               {messages.map((message) => (
                 <article key={message.id} className={`message ${message.role}`}>
-                  <div className={`message-avatar ${message.role === "assistant" ? "assistant-avatar" : ""}`}>{message.role === "assistant" ? <Sparkles size={15} /> : "A"}</div>
+                  <div className={`message-avatar ${message.role === "assistant" ? "assistant-avatar" : ""}`}>
+                    {message.role === "assistant" ? <Sparkles size={15} /> : "A"}
+                  </div>
                   <div className="message-body">
                     <div className="message-role">{message.role === "assistant" ? "AI-Coder" : "You"}</div>
-                    <div className="message-content">{message.content || (busy && message.role === "assistant" ? <span className="thinking">Thinking<span>.</span><span>.</span><span>.</span></span> : "")}</div>
+                    <div className="message-content">
+                      {message.content || (isSending && message.role === "assistant" ? <span className="thinking">Thinking<span>.</span><span>.</span><span>.</span></span> : "")}
+                    </div>
                   </div>
                 </article>
               ))}
+              {streamState === "connecting" && <p className="stream-state" role="status">Connecting to the local model…</p>}
+              {streamState === "streaming" && <p className="stream-state" role="status">Receiving response…</p>}
+              {streamState === "empty" && <p className="empty-response" role="status">The model returned an empty response. Try sending your message again.</p>}
               <div ref={bottomRef} />
             </div>
           )}
         </section>
 
         <div className="composer-wrap">
-          {chatError && <div className="chat-error" role="alert"><CircleHelp size={15} /><span>{chatError}</span><button onClick={() => setChatError(null)} aria-label="Dismiss error"><X size={14} /></button></div>}
+          {chatError && (
+            <div className="chat-error" role="alert">
+              <CircleHelp size={15} /><span>{chatError}</span>
+              <button onClick={() => setChatError(null)} aria-label="Dismiss error"><X size={14} /></button>
+            </div>
+          )}
           <div className="composer">
             <textarea
               ref={textareaRef}
@@ -367,12 +303,13 @@ export default function App() {
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  void sendMessage();
+                  void handleSendMessage();
                 }
               }}
               placeholder="Message AI-Coder..."
               rows={2}
               aria-label="Message AI-Coder"
+              disabled={isSending}
             />
             <div className="composer-footer">
               <div className="composer-tools">
@@ -382,7 +319,13 @@ export default function App() {
               </div>
               <div className="composer-actions">
                 <span className="enter-hint">Enter to send · Shift + Enter for newline</span>
-                <button className="send-button" onClick={() => void sendMessage()} disabled={!prompt.trim() || busy || !model?.healthy} aria-label="Send message" title={!model?.healthy ? "Model endpoint is not healthy" : "Send message"}>
+                <button
+                  className="send-button"
+                  onClick={() => void handleSendMessage()}
+                  disabled={!prompt.trim() || isSending || !model?.healthy || apiState !== "connected"}
+                  aria-label="Send message"
+                  title={!model?.healthy ? "Local model endpoint is not healthy" : "Send message"}
+                >
                   <ArrowUp size={17} />
                 </button>
               </div>

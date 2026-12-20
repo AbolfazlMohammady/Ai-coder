@@ -1,63 +1,56 @@
-# AI-Coder Design System
+# AI-Coder Design System — CYCLE-02
 
-**Status:** Initial frontend token system and core chat surfaces implemented.  
-**Date:** 2026-12-20
+**Status:** Editable Figma foundations and core screens created; Figma mobile-chat correction pending due the Starter-plan Figma MCP call limit.  
+**Design file:** https://www.figma.com/design/OS7Gw2dSN3pUfB3a0J5so6/AI-Coder-CYCLE-02-Product-Design
 
-## Design principles
+## Principles
 
-1. Calm, focused and chat-first.
-2. Strong typographic hierarchy; avoid oversized dashboard-like headings outside the empty state.
-3. Neutral surfaces with one restrained charcoal accent.
-4. Subtle borders and low-elevation shadows; avoid unnecessary gradients and card grids.
-5. Every visible affordance must work or be explicitly disabled and labelled as planned.
-6. Support keyboard navigation, touch-sized controls and reduced motion.
+1. Calm, chat-first layout; product identity remains AI-Coder.
+2. Restrained neutral surfaces, subtle dividers, compact controls and clear hierarchy.
+3. No decorative dashboard cards or excessive gradients.
+4. A visible control must work or be explicitly disabled/planned.
+5. Optimize the default app for a local Windows/Docker Desktop workflow; do not add background services or load model files from the UI.
 
-## Color tokens
+## Foundations documented in Figma
 
-| Token | Value | Use |
+The `01 — Design Foundations` frame contains editable native text and shape layers for the initial palette, typography scale, core component samples and spacing/radius notes. The file also contains local components for the primary/secondary button, active/neutral chip and default composer.
+
+The team design library was inspected. The accessible team library did not return a suitable chat component set or color/spacing variables for this task, so the CYCLE-02 design was built from editable local components and layers. No external proprietary logos/assets were copied. The foundations are not yet published as a shared library or Figma variable collection.
+
+## Initial palette
+
+| Token | Value | Role |
 |---|---|---|
-| `--surface` | `#ffffff` | Composer, dialogs, popovers |
-| `--surface-soft` | `#f7f7f4` | Soft content surfaces |
-| `--surface-sidebar` | `#f6f6f3` | Navigation |
-| `--border` | `#e9e9e4` | Quiet dividers |
-| `--border-strong` | `#deded7` | Composer and controls |
-| `--text` | `#282921` | Primary text |
-| `--muted` | `#898a80` | Supporting text |
-| `--accent` | `#303229` | Primary action |
-| `--accent-soft` | `#eaeae4` | Selected navigation |
-| `--danger` | `#a64b43` | Errors |
+| Canvas | `#F8F8F5` | Main app background |
+| Sidebar | `#F3F3EF` | Navigation surface |
+| Surface | `#FFFFFF` | Composer, popovers and dialog |
+| Border | `#E3E3DC` | Quiet dividers |
+| Text | `#262821` | Primary text |
+| Muted | `#7A7D73` | Supporting text |
+| Accent | `#33362B` | Primary action |
+| Success | `#597D52` | Connected/verified state |
+| Error | `#A64A40` | Failure state |
 
-The initial implementation is light-theme only. Dark theme is a planned token extension, not currently exposed as a working setting.
+The Figma foundation frame uses editable fills; the table records the intended token values. A reusable variable collection remains future work.
 
-## Typography
+## Typography and layout
 
-- UI/body: DM Sans.
-- Display and brand wordmark: Manrope.
-- Body copy: 12–13px with 1.65–1.82 line-height in chat contexts.
-- Navigation and secondary labels: 9–11px.
-- Use sentence case for product labels.
+- Product typefaces: DM Sans for interface/body and Manrope for selected display/brand text. Both are available in the Figma file used in CYCLE-02.
+- Desktop screen frames: 1440 × 960; design foundations: 1440 × 1040.
+- Mobile screen frames: 390 × 844.
+- Desktop sidebar: 264px; collapsed rail: 68px.
+- Mobile drawer design: 280px over a backdrop.
+- Composer component: 720 × 100 in Figma foundation samples.
+- Spacing rhythm: 4 / 8 / 12 / 16 / 24 / 32; radii: 6 / 8 / 12 / 16.
 
-Fonts are loaded from Google Fonts in the current stylesheet. A production offline/self-host deployment should package licensed font assets or document the external font request and provide a system-font fallback.
+## Figma frame index
 
-## Layout and spacing
+- Foundations: https://www.figma.com/design/OS7Gw2dSN3pUfB3a0J5so6/AI-Coder-CYCLE-02-Product-Design?node-id=3-17
+- Desktop empty chat: https://www.figma.com/design/OS7Gw2dSN3pUfB3a0J5so6/AI-Coder-CYCLE-02-Product-Design?node-id=3-65
+- Desktop active conversation: https://www.figma.com/design/OS7Gw2dSN3pUfB3a0J5so6/AI-Coder-CYCLE-02-Product-Design?node-id=3-129
+- Collapsed sidebar + model status popover: https://www.figma.com/design/OS7Gw2dSN3pUfB3a0J5so6/AI-Coder-CYCLE-02-Product-Design?node-id=3-192
+- Mobile navigation drawer: https://www.figma.com/design/OS7Gw2dSN3pUfB3a0J5so6/AI-Coder-CYCLE-02-Product-Design?node-id=3-230
+- Mobile chat: https://www.figma.com/design/OS7Gw2dSN3pUfB3a0J5so6/AI-Coder-CYCLE-02-Product-Design?node-id=3-274 (**layout needs correction**)
+- Settings shell: https://www.figma.com/design/OS7Gw2dSN3pUfB3a0J5so6/AI-Coder-CYCLE-02-Product-Design?node-id=3-304
 
-- Sidebar: 264px desktop, 280px mobile drawer.
-- Top bar: 55px desktop, 53px mobile.
-- Composer maximum width: 790px.
-- Message column maximum width: 760px.
-- Controls use compact 6–13px internal spacing and 7–13px radii.
-- Main surfaces remain fluid and support narrow 320px viewports.
-
-## Interaction states
-
-- Hover: subtle surface shift and border emphasis.
-- Focus: visible 2px outline with offset.
-- Disabled: muted native disabled controls with explanatory title/label.
-- Connected: muted green status dot.
-- Disconnected: neutral/warm status dot and disabled send action when the model endpoint is unhealthy.
-- Error: dismissible inline alert; no success state is shown without API evidence.
-- Reduced motion: transition and animation durations are minimized when requested by the OS.
-
-## Icons and assets
-
-Use Lucide React icons already installed in the project. Do not introduce proprietary logos, Claude assets or unlicensed imagery.
+The mobile-chat frame currently contains a clipped/duplicated header and an offset main content group. A corrective Figma edit was attempted but blocked when the Starter plan reached its MCP call limit. Do not treat that frame as approved until it is corrected and visually reviewed.

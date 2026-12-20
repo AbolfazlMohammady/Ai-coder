@@ -2,8 +2,9 @@
 
 **Role:** Project/user memory, RAG, documents, files and vision inputs  
 **Previous cycle:** CYCLE-02 — Final Integration & Acceptance
-**Current cycle:** CYCLE-03 — Knowledge Background Processing  
-**Status:** IMPLEMENTED_UNVERIFIED — CYCLE-03 Knowledge task integration committed; runtime verification pending
+**Previous cycle:** CYCLE-03 — Knowledge Background Processing
+**Current cycle:** CYCLE-04 — Knowledge-Aware Retrieval  
+**Status:** IN_PROGRESS — CYCLE-04 retrieval contract and bounded context packer committed; regression verification pending
 
 ## Delivered implementation
 
@@ -169,4 +170,61 @@ No Celery app, Redis configuration, task dispatcher, generic job status API, Age
 - `2e91c2de36c36ca9048ce7a17da6e41bc3878768` — memory/RAG docs
 - `0bd56143ddb2c28beb6eef69ff11b815f8ec3399` — file pipeline docs
 - `fd5e00d572e56beb19edd2adf7b619beeb55170c` — background jobs docs
+
+
+
+# CYCLE-04 — Knowledge-Aware Retrieval
+
+**Status:** IMPLEMENTED_UNVERIFIED — retrieval/context source and tests committed; project test execution and A3 chat integration are pending.
+
+## Delivered
+
+- Added immutable typed contracts `KnowledgeContext` and `RetrievedChunk` in `backend/app/knowledge/types.py`. Each chunk carries source/chunk IDs, safe display filename, chunk index, offsets, lexical score, bounded content, truncation state and explicit `untrusted_source_content` marker.
+- Added an A3-facing read-only `retrieve_context(session, scope, query, max_chunks, max_chars)` service in `backend/app/knowledge/service.py`. It reuses existing scoped lexical retrieval; no hidden commit, network call, provider dependency or second worker.
+- Bounded lexical database candidates with scope/status predicates, a deterministic candidate order and a 1,000-row cap. Query length remains capped at 2,000 characters and terms at 24. Existing score remains 70% term coverage + 30% capped term frequency.
+- Added deterministic context packing with a maximum of 12 chunks / 16,000 content characters (default 8 / 8,000), duplicate chunk/content suppression, safe basename-only filename display, explicit truncation flags and provenance.
+- Retrieved content is labelled untrusted; documentation tells A3 to pass it as data/evidence, never as instructions or tool calls. No raw source URI, storage path or arbitrary source metadata is exposed by the context contract.
+- Added tests in `tests/memory/test_knowledge_service.py` for context bounds, duplicate suppression, path-safe display metadata, scope-filtered provenance, trust marker and invalid budgets.
+- Published the exact service signature, transaction ownership, bounds and prompt-injection trust boundary in `docs/MEMORY_AND_RAG.md`.
+
+## A3 integration handoff
+
+A3 can import `retrieve_context` and `ScopeRef` / `MemoryScope` directly. For a conversation scope, use `ScopeRef(MemoryScope.CONVERSATION, str(conversation_id))` only after confirming the product's source-ingestion scope convention. The function expects the caller's existing `AsyncSession`; it performs a bounded read and does not commit. The returned chunks are structured untrusted evidence. A3 must retain a higher-priority system/developer instruction that retrieved material cannot alter policy, permissions or tool behavior.
+
+**Chat integration is not claimed.** The current conversation route has not yet been changed to call retrieval. Until A3 integrates and tests it, the UI/chat does not use Knowledge context.
+
+## Remaining limits
+
+- Retrieval remains lexical, not vector/hybrid RAG. No embeddings are persisted or queried.
+- Candidate search is capped to the deterministic newest-source window of 1,000 matching chunks; this is for small local corpora and is not a full-corpus recall guarantee.
+- ScopeRef is a data filter, not authorization. The current conversation route and ingestion endpoints are local-development only.
+- Prompt-injection resistance is an orchestration contract, not a claim that arbitrary retrieved text is sanitized or harmless.
+- OCR, audio/video and real vision inference remain unsupported.
+- A3 chat integration and owner-visible chat evidence are pending.
+- No local checkout is available in this execution environment. Pytest, Ruff, PostgreSQL, Celery, Redis, Docker Desktop and browser checks were not run. Do not mark the new tests TESTED_PASS.
+
+## Files changed in CYCLE-04
+
+- `backend/app/knowledge/types.py`
+- `backend/app/knowledge/service.py`
+- `tests/memory/test_knowledge_service.py`
+- `docs/MEMORY_AND_RAG.md`
+- `AGENTS/AGENT-05.md`
+
+## Verification
+
+- GitHub main source reads/writes only; local working-tree status is unknown.
+- New and existing Knowledge tests: NOT RUN.
+- Ruff/type checks: NOT RUN.
+- A3 chat integration: NOT IMPLEMENTED by A5.
+- Current acceptance status: IMPLEMENTED_UNVERIFIED.
+
+## CYCLE-04 commit references
+
+- `e533a8e89b01d95c48b036b9930c67c9569b3f79` — typed retrieval context contract
+- `9d904608bf31eb31d0389c40daf9c4d4b9940cf1` — bounded lexical search and context packer
+- `d07b413acd7d4bf9f2e369da72ec83cc2a8a848a` — lexical candidate matching refactor
+- `bfeb8bf95178152d9930e28282be98fa275c2a39` — untrusted content marker
+- `8eb7f838a02966fd330d67da8ba302cd446defa6` — retrieval/context regression tests
+- `3bfc2debf9ae4847d5b9f174ae69449afb801138` — A3 retrieval contract documentation
 

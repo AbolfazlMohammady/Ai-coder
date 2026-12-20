@@ -7,7 +7,7 @@
 
 ## Findings from CYCLE-02 review
 
-- Repository target is `main`; latest branch snapshot observed during final integration was `c666b7e20e2ba90383dfd4bc18e56f94e06c73b8`. Concurrent commits by other agents were preserved; the shared `AGENTS/STATUS.md` ledger is owned by Agent 01 and was not changed by Agent 04.
+- Repository target is `main`. Agent 04 integration commit `05f0c7e74b7b6aaa89e3af5fd5537bb48648b746` and task-ledger follow-up commit `58576a2486cc5ecebc0a3bbb378f851c99a0f380` are verified in the `main` history. Concurrent Agent 05 commits were preserved; the shared `AGENTS/STATUS.md` ledger is Agent 01-owned and was not changed by Agent 04.
 - Current frontend uses React 19 + TypeScript + Vite and the existing conversation, message, chat-stream and active-model endpoints.
 - The backend exposes separate durable AgentRun routes under `/api/runs`, but the chat UI is not wired to that lifecycle. The frontend does not expose upload, Projects, approval, Skills/MCP registry, model catalog or model selection controls.
 - No dedicated frontend unit-test runner existed in `frontend/package.json`; CYCLE-02 adds tests using Node's built-in `node:test` under `tests/frontend/`.
@@ -54,16 +54,22 @@ Five local components were created: primary/secondary buttons, active/neutral ch
 Executed in the standalone patch workspace:
 
 ```text
-node --test tests/frontend/*.test.mjs
+npm --prefix frontend run test
 13 tests, 13 passed, 0 failed
+exit code: 0
 ```
 
+A syntax-only TypeScript transpilation check using the global TypeScript 5.8.3 API also passed for `App.tsx`, `main.tsx`, `api/client.ts` and `hooks/useChatWorkspace.ts`. This is not a full type-check.
+
+Attempted but blocked:
+- `npm --prefix frontend ci --ignore-scripts --no-audit --no-fund` → exit code 1 because no `package-lock.json` or `npm-shrinkwrap.json` exists.
+- `npm --prefix frontend run build` → exit code 1 in the extracted overlay workspace; unchanged `tsconfig.json` and installed project dependencies were not present in that partial workspace, so a complete TypeScript/Vite build was not established.
+- `npm install --package-lock-only` offline → exit code 1 (`ENOTCACHED`); online → DNS failure (`EAI_AGAIN` for `registry.npmjs.org`). A lockfile was not fabricated.
+
 Not executed:
-- `npm ci`
-- `npm run build` / TypeScript build
 - Docker Desktop end-to-end checks
 - Browser screenshots at 1440×960, 390×844 and 320×740
-- Real chat against the user's local Docker Desktop backend
+- Real chat against the owner's Windows/Docker Desktop backend
 
 A complete Git clone and npm dependency installation were unavailable in this execution environment because DNS resolution for `github.com` and `registry.npmjs.org` failed. The patch files were integrated into the live `main` Git tree through the GitHub Git Data API after verifying their base file SHAs; see the integration commit recorded below. A local `git status` remains unavailable because there is no local checkout.
 
@@ -72,9 +78,9 @@ A complete Git clone and npm dependency installation were unavailable in this ex
 - [x] Reconcile the Agent 04 ZIP against current `main` and integrate only Agent 04-owned files; preserve the Agent 01 shared status ledger.
 - [ ] Correct and visually verify Figma mobile-chat frame `3:274`.
 - [ ] Run `npm ci` and `npm run build` in the complete repository (BLOCKED here: no package-lock.json is present; npm registry DNS failed, so dependencies could not be installed).
-- [x] Run the frontend Node unit/contract tests in the extracted integration workspace (12 passed, 0 failed); rerun from the complete repository after Windows checkout.
+- [x] Run `npm --prefix frontend run test` in the extracted integration workspace (13 passed, 0 failed, exit code 0); rerun from the complete repository after Windows checkout.
 - [ ] Run browser checks at desktop/mobile/narrow-mobile viewports.
 - [ ] Verify chat against the current Docker Desktop backend with a model explicitly configured by the owner.
 - [ ] Confirm no regressions with the shared test harness when Agent 06 publishes it.
 
-**Git policy:** `main` only. No branch, PR, worktree, force-push, reset, or cleanup was performed. Integration commit SHA: `05f0c7e74b7b6aaa89e3af5fd5537bb48648b746` (verified in `main` history). The task-ledger follow-up is the next commit after this integration commit. The shared `AGENTS/STATUS.md` remains Agent 01-owned.
+**Git policy:** `main` only. No branch, PR, worktree, force-push, reset, or cleanup was performed. Integration source commit SHA: `05f0c7e74b7b6aaa89e3af5fd5537bb48648b746` (verified in `main` history). Agent 04 ledger follow-up commit SHA: `58576a2486cc5ecebc0a3bbb378f851c99a0f380` (verified in `main` history). Local `git status` remained unavailable because the clone failed at DNS resolution. The shared `AGENTS/STATUS.md` remains Agent 01-owned.

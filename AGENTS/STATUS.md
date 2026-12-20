@@ -75,7 +75,7 @@ Status vocabulary: NOT_STARTED, IN_PROGRESS, IMPLEMENTED_UNVERIFIED, TESTED_PASS
 | 1 | A1 | ADR-018, Redis/Celery ownership, outbox, health/readiness, metrics and cross-agent boundaries | IMPLEMENTED_UNVERIFIED |
 | 2 | A3 | Celery app, Redis broker, outbox/dispatcher, task status/retry/deadline infrastructure; preserve AgentRun | NOT_STARTED |
 | 3 | A5 | Asynchronous Knowledge processing, persisted parser states, idempotency/scope/retry tests | BLOCKED — A1 contract published; awaiting A3 task interface |
-| 4 | A6 | Workers/observability Compose profiles, exporters, dashboards, image pins, PowerShell runner | NOT_STARTED |
+| 4 | A6 | Full development Compose overlay, migration gate, exporters, dashboards and Windows startup script | IMPLEMENTED_UNVERIFIED |
 | 5 | A2 | Model service health, loaded state, model identity, normalized failure visibility and tests | NOT_STARTED |
 | 6 | A4 | Control audit, full light/dark/system theme, chat UX, responsive/browser review | NOT_STARTED |
 | 7 | A1 | Final integration review and shared status reconciliation | NOT_STARTED |
@@ -102,3 +102,13 @@ Status vocabulary: NOT_STARTED, IN_PROGRESS, IMPLEMENTED_UNVERIFIED, TESTED_PASS
 - No PowerShell, Docker Compose, backend/frontend test, Ruff, browser or metrics command was executed by A1.
 - No runtime service is claimed implemented or TESTED_PASS by this A1 handoff.
 - Prior CYCLE-02 status below is historical and does not establish CYCLE-03 acceptance.
+
+
+### CYCLE-03 full-development integration update
+
+**Integration status:** IMPLEMENTED_UNVERIFIED  
+**Delivered on main:** `compose.full-dev.yaml`, `scripts/start-full-dev.ps1`, Prometheus scrape configuration, Grafana datasource/dashboard provisioning and `docs/FULL_DEVELOPMENT.md`.
+
+The full development profile adds Redis, Celery worker, Flower, Prometheus, Grafana, PostgreSQL exporter and Redis exporter. A one-shot migration service runs Alembic `upgrade head` after PostgreSQL health; API and worker depend on successful migration completion. The default lightweight Compose graph is unchanged.
+
+**Owner acceptance remains required:** Windows PowerShell execution, Compose validation, PostgreSQL migration, every service readiness probe, Prometheus targets, and a real Knowledge ingestion job have not been executed by this integration author. No CYCLE-03 runtime gate is marked TESTED_PASS.

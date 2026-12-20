@@ -8,8 +8,7 @@ router = APIRouter(prefix="/api/models", tags=["models"])
 
 @router.get("/active")
 async def active_model():
-    provider = get_chat_provider()
-    healthy = await provider.health()
+    healthy = await get_chat_provider().health()
     return {
         "backend": settings.inference_backend,
         "model": settings.llm_model,

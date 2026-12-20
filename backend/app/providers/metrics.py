@@ -1,5 +1,20 @@
 from prometheus_client import Counter, Histogram
 
+SUPPORTED_METRIC_BACKENDS = frozenset(
+    {"mock", "vllm", "sglang", "llama.cpp", "ollama", "openai-compatible"}
+)
+BACKEND_ALIASES = {
+    "llama_cpp": "llama.cpp",
+    "deterministic-mock": "mock",
+}
+
+
+def normalize_backend(value: str) -> str:
+    """Map config aliases to a finite metric/API label set."""
+    normalized = BACKEND_ALIASES.get(value.strip().lower(), value.strip().lower())
+    return normalized if normalized in SUPPORTED_METRIC_BACKENDS else "unknown"
+
+
 INFERENCE_REQUESTS = Counter(
     "ai_coder_inference_requests_total",
     "Local inference requests by bounded outcome and error code.",

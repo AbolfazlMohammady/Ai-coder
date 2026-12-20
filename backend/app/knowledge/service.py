@@ -9,8 +9,6 @@ from __future__ import annotations
 import math
 import re
 from datetime import datetime, timezone
-from pathlib import PurePath
-import re
 import unicodedata
 from uuid import UUID
 
@@ -189,6 +187,10 @@ def _tokens(value: str) -> list[str]:
     return TOKEN_RE.findall(value.casefold())
 
 
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 async def lexical_search(session: AsyncSession, *, scope: ScopeRef, query: str,
                          limit: int = 8, offset: int = 0) -> list[dict]:
     """Bounded lexical retrieval with deterministic score and source/chunk provenance.
@@ -205,10 +207,7 @@ async def lexical_search(session: AsyncSession, *, scope: ScopeRef, query: str,
     # Bound database work for local corpora. The final ranking remains exact over
     # this deterministic candidate window; large-corpus retrieval needs an index.
     predicates = [
-        KnowledgeChunk.content.ilike(
-            f"%{term.replace(chr(92), chr(92) * 2).replace('%', chr(92) + '%').replace('_', chr(92) + '_')}%",
-            escape="\\",
-        )
+        KnowledgeChunk.content.ilike(f"%{_escape_like(term)}%", escape="\\")
         for term in terms
     ]
     rows = await session.execute(select(KnowledgeChunk, KnowledgeSource).join(

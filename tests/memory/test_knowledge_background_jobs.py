@@ -224,6 +224,24 @@ async def test_permanent_parser_failure_is_sanitized_and_retryable_by_resubmissi
             assert outbox.published_at is None
 
 
+
+@pytest.mark.asyncio
+async def test_retryable_worker_error_preserves_staged_content(db_factory, scope, monkeypatch):
+    source_id, job_id, payload = await stage(db_factory, scope, "retryable infrastructure failure")
+    def fail_chunking(*args, **kwargs):
+        raise RuntimeError("temporary worker fault")
+    monkeypatch.setattr(tasks, "chunk_text", fail_chunking)
+
+    with pytest.raises(RuntimeError, match="temporary worker fault"):
+        await tasks.process_knowledge_ingestion(payload, str(job_id))
+
+    async with db_factory() as session:
+        source = await session.get(KnowledgeSource, source_id)
+    assert source.parser_status == "processing"
+    assert source.pending_text == "retryable infrastructure failure"
+    assert source.parser_error is None
+
+
 @pytest.mark.asyncio
 async def test_cross_scope_task_payload_cannot_read_or_mutate_source(db_factory, scope):
     source_id, job_id, payload = await stage(db_factory, scope, "scoped content")

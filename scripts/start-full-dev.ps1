@@ -130,6 +130,7 @@ try {
     }
 
     $webPort = Get-DotEnvValue "WEB_PORT" "8080"
+    $apiPort = Get-DotEnvValue "API_PORT" "8000"
     $flowerPort = Get-DotEnvValue "FLOWER_PORT" "5555"
     $prometheusPort = Get-DotEnvValue "PROMETHEUS_PORT" "9090"
     $grafanaPort = Get-DotEnvValue "GRAFANA_PORT" "3000"
@@ -147,7 +148,7 @@ try {
     }
 
     do {
-        $checks.api = Test-ComposeExec @("api", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)")
+        $checks.api = Test-HttpEndpoint "http://127.0.0.1:$apiPort/health/ready"
         $checks.frontend = Test-HttpEndpoint "http://127.0.0.1:$webPort/"
         $checks.redis = (Test-ComposeExec @("redis", "redis-cli", "ping"))
         $checks.celery_worker = (Test-ComposeExec @("worker", "celery", "-A", "app.jobs.celery_app:celery_app", "inspect", "ping", "--timeout=2"))
@@ -173,6 +174,7 @@ try {
 
     Write-Host "`nAI-Coder full development stack is ready." -ForegroundColor Green
     Write-Host "Frontend:   http://localhost:$webPort"
+    Write-Host "API docs:   http://localhost:$apiPort/docs"
     Write-Host "Flower:     http://localhost:$flowerPort"
     Write-Host "Prometheus: http://localhost:$prometheusPort"
     Write-Host "Grafana:    http://localhost:$grafanaPort"

@@ -1,32 +1,67 @@
 # Agent 05 — Memory / Knowledge / Multimodal
 
 **Role:** Project/user memory, RAG, documents, files and vision inputs  
-**Previous milestone:** Knowledge package, SQLAlchemy models, extraction, chunking, retrieval helpers and unit test files delivered (reported; source paths exist).  
-**Current cycle:** CYCLE-02 — Complete Safe Text Ingestion and Retrieval Foundation  
-**Status:** IN_PROGRESS
+**Current cycle:** CYCLE-02 — Final Integration & Acceptance  
+**Status:** IMPLEMENTED_UNVERIFIED
 
-## Findings
-- `backend/app/knowledge/models.py` defines KnowledgeSource, KnowledgeChunk and MemoryRecord with scope fields.
-- `service.ingest_text` writes source/chunks and calls embedding adapter if configured, but returned vectors are not persisted.
-- No pgvector migration/column/index is present.
-- `delete_source` deletes chunks and source within caller transaction; transaction commit behavior belongs to API/service caller.
-- Scope type/ID filters exist, but authenticated Workspace ownership and authorization are not present.
-- API upload routes/background ingestion and actual Vision/Embedding runtime endpoints were not found in inspected code.
+## Delivered implementation
 
-## CYCLE-02 tasks
-1. Inspect and run (where possible) existing extraction/chunking/retrieval tests; add edge cases under `tests/memory/` and `tests/files/`.
-2. Make text ingestion transaction-safe: validate scope/input, create source/chunks, make commit/rollback policy explicit, correct parser status/error lifecycle and idempotent source handling.
-3. Implement scope-checked list/get/delete operations for sources and chunks, ensuring delete removes all derived records. Add tests proving cross-scope access is denied.
-4. Implement a usable lexical retrieval API/service with deterministic ordering, bounded result count and source/chunk provenance. Do not call it vector/hybrid RAG while embeddings are not persisted.
-5. Define safe upload boundary/API contract but coordinate with A6/A3 before adding endpoint or object storage. Do not trust filename/MIME supplied by client.
-6. Keep EmbeddingAdapter and VisionAdapter as contracts only until A2 Model Gateway has real capability support. Clearly label unsupported mode; no fake vectors or image interpretation.
-7. Wait for A3 identity/migration contract before claiming tenant security. Use an explicit internal scope type now and document that it is not an authorization boundary.
+- Validated text ingestion inputs: MemoryScope/ScopeRef, filename, media type, text length, byte size and SHA-256 digest.
+- Idempotent source handling using `(scope_type, scope_id, sha256)`; repeated source ingestion returns the existing source without duplicating chunks.
+- Explicit transaction ownership: service flushes but does not commit; caller owns commit/rollback. A failed flush rolls back and is re-raised.
+- Parser status is `processing` during the write, then `indexed` for chunked content or `empty` for empty extraction. Parser error remains null for these successful states. Extraction errors are typed and occur before persistence.
+- Scoped source/chunk operations: get/list source, get/list chunk, delete chunk, delete source. Pagination is bounded; order is deterministic.
+- Scoped lexical retrieval filters both source and chunks, scores by 70% term coverage + 30% capped term frequency, has stable tie-breaking, bounded result count, and returns source/chunk identifiers and offsets.
+- Source deletion removes derived chunks in the same caller-owned transaction and is idempotent.
+- Added domain and extraction edge tests under root `tests/memory/` and `tests/files/`.
+- Updated `docs/MEMORY_AND_RAG.md` and `docs/FILE_PIPELINE.md` with transaction, scope, retrieval and upload boundary details.
 
-## Acceptance criteria
-- Text source and chunks persist and can be retrieved/deleted by same scope.
-- Cross-scope source/memory lookup returns not found/denied.
-- Empty/bad extraction produces explicit status and safe error.
-- Lexical retrieval returns source ID, chunk ID, offsets and bounded scores.
-- No embeddings/vision feature is marked implemented without real local model and persistence.
+## Files changed by Agent 05
 
-Main only; no branches/worktrees/PR/force-push/destructive reset. Tests under tests/memory and tests/files. Preserve unrelated changes. Commit only if owner authorizes.
+- `backend/app/knowledge/service.py`
+- `tests/memory/test_knowledge_service.py`
+- `tests/files/test_extraction_edge_cases.py`
+- `docs/MEMORY_AND_RAG.md`
+- `docs/FILE_PIPELINE.md`
+- `AGENTS/AGENT-05.md`
+- `AGENTS/STATUS.md`
+
+No files deleted. No Agent 04 frontend/Figma, A2 inference, A3 runtime/migration or A6 Compose implementation files were intentionally modified.
+
+## Remaining limitations / coordination
+
+- ScopeRef is a development-level data filter, not an authenticated user/workspace authorization boundary. Wait for A3 identity and membership ACL integration before exposing project/workspace memory publicly.
+- No pgvector migration or vector column exists. Embedding adapter output is not persisted; no vector/hybrid RAG is claimed.
+- Vision adapter is a contract; no configured local vision model is integrated. OCR, audio and video are not implemented.
+- Extraction is a parser primitive, not an upload endpoint or object-storage workflow. Magic-byte validation, malware scanning, parser timeouts, storage ACLs, server-generated object keys and partial-upload cleanup remain required before public upload.
+- Failed extraction raises FileProcessingError before persistence. A future background parser must persist a sanitized `failed` status in a dedicated transaction.
+- Lexical retrieval currently ranks scoped rows in application memory; it is intended for small local datasets, not large-scale corpus search.
+- A3 owns migration and identity; no database schema change was made by A5. A6 owns Compose and test harness. A2 owns actual local model/vision/embedding runtime capability.
+
+## Verification evidence
+
+- GitHub source/tree reads: performed against `main`; latest main HEAD was re-read after each write.
+- Local `git status`, `git diff`, `pytest`, Ruff and Docker commands: BLOCKED. This environment has no checkout and `git clone https://github.com/AbolfazlMohammady/Ai-coder.git` failed with DNS resolution error.
+- GitHub Actions workflow runs and commit statuses for the inspected main HEAD: none returned.
+- Tests added: **IMPLEMENTED_UNVERIFIED**. No pytest test is marked TESTED_PASS.
+- Windows + Docker Desktop acceptance: BLOCKED pending owner/A6 run.
+
+## CYCLE-02 acceptance status
+
+| Criterion | Status |
+|---|---|
+| Input and scope validation | IMPLEMENTED_UNVERIFIED |
+| Idempotent ingestion | IMPLEMENTED_UNVERIFIED |
+| Caller-owned transaction contract | IMPLEMENTED_UNVERIFIED |
+| Same-scope source/chunk list/get/delete | IMPLEMENTED_UNVERIFIED |
+| Cross-scope lookup/delete returns not found | IMPLEMENTED_UNVERIFIED |
+| Source delete removes derived chunks | IMPLEMENTED_UNVERIFIED |
+| Deterministic lexical retrieval with provenance | IMPLEMENTED_UNVERIFIED |
+| File extraction edge cases | IMPLEMENTED_UNVERIFIED |
+| Authenticated tenant/workspace authorization | BLOCKED — A3 identity/ACL absent |
+| Persisted embeddings / vector RAG | NOT_IMPLEMENTED |
+| Real model-backed vision / OCR | NOT_IMPLEMENTED |
+| Public upload API / object storage | NOT_IMPLEMENTED |
+
+**Latest Agent 05 implementation commit:** `9fe24265d82522b4bf127c565813cd98cadf402c`  
+**Latest Agent 05 tests/docs commits:** `c666b7e20e2ba90383dfd4bc18e56f94e06c73b8`, `6292963e1bc58e81c5f0836fc6c41f44380752cb`, `e23379fa96702049c669117e2f5a99efcce8c591`, `a0125bd929178221170aff0361217734ca57ca5b`.

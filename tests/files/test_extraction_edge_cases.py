@@ -25,6 +25,11 @@ def test_rejects_malformed_office_archive():
         extract_file("broken.docx", b"not-a-zip")
 
 
+def test_csv_extraction_uses_real_line_and_column_separators():
+    result = extract_file("table.csv", b"name,role\\nAda,engineer", media_type="text/csv")
+    assert result.text == "name\\trole\\nAda\\tengineer"
+
+
 def test_empty_extraction_returns_warning():
     result = extract_file("empty-content.txt", b"   ", media_type="text/plain")
     assert result.text == "   "

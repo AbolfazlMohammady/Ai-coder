@@ -146,9 +146,9 @@ async def test_ollama_loaded_state_uses_native_process_catalog(monkeypatch):
     ("response", "error_code", "service_available"),
     [
         (httpx.Response(401), "inference_auth_failed", True),
-        (httpx.Response(404), "inference_endpoint_not_found", False),
+        (httpx.Response(404), "inference_endpoint_not_found", True),
         (httpx.Response(429), "inference_rate_limited", True),
-        (httpx.Response(503), "inference_upstream_error", False),
+        (httpx.Response(503), "inference_upstream_error", True),
         (httpx.Response(200, json={"unexpected": []}), "inference_protocol_error", True),
     ],
 )
@@ -160,7 +160,8 @@ async def test_local_health_failures_are_normalized(
 
     status = await make_provider(monkeypatch, handler).health_status()
 
-    assert status.provider_available is False
+    # Adapter selection is independent of whether the runtime can serve requests.
+    assert status.provider_available is True
     assert status.inference_service_available is service_available
     assert status.model_loaded is False
     assert status.error_code == error_code
@@ -175,6 +176,7 @@ async def test_local_transport_failure_is_normalized(monkeypatch):
 
     status = await make_provider(monkeypatch, handler).health_status()
 
+    assert status.provider_available is True
     assert status.inference_service_available is False
     assert status.error_code == "inference_unavailable"
     assert status.message == "The configured local inference service could not be reached."

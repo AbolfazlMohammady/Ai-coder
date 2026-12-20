@@ -41,7 +41,7 @@
 - `backend/app/routers/models.py`
 - `tests/model/test_health_status.py`
 - `tests/model/README.md`
-- Follow-up commits: `015e4a1f3250f71ae313a96d31b906fed1660e42`, `ca6fc5c3b31832778e9e9be4b39bcb82d1482470`, `6136729b3b02aeaf50ef0bf967a7e8b1b883cffe`
+- Follow-up commits: `015e4a1f3250f71ae313a96d31b906fed1660e42`, `ca6fc5c3b31832778e9e9be4b39bcb82d1482470`, `6136729b3b02aeaf50ef0bf967a7e8b1b883cffe`, `aa50e1ba3c9527d09933cbea6455aa0f89c1a72f`
 - `AGENTS/AGENT-02.md`
 
 ## Remaining limitations

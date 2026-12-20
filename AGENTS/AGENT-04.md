@@ -55,7 +55,7 @@ Executed in the standalone patch workspace:
 
 ```text
 node --test tests/frontend/*.test.mjs
-12 tests, 12 passed, 0 failed
+13 tests, 13 passed, 0 failed
 ```
 
 Not executed:
@@ -71,10 +71,10 @@ A complete Git clone and npm dependency installation were unavailable in this ex
 
 - [x] Reconcile the Agent 04 ZIP against current `main` and integrate only Agent 04-owned files; preserve the Agent 01 shared status ledger.
 - [ ] Correct and visually verify Figma mobile-chat frame `3:274`.
-- [ ] Run `npm ci` and `npm run build` in the complete repository (BLOCKED here: registry DNS unavailable and no package lock exists).
+- [ ] Run `npm ci` and `npm run build` in the complete repository (BLOCKED here: no package-lock.json is present; npm registry DNS failed, so dependencies could not be installed).
 - [x] Run the frontend Node unit/contract tests in the extracted integration workspace (12 passed, 0 failed); rerun from the complete repository after Windows checkout.
 - [ ] Run browser checks at desktop/mobile/narrow-mobile viewports.
 - [ ] Verify chat against the current Docker Desktop backend with a model explicitly configured by the owner.
 - [ ] Confirm no regressions with the shared test harness when Agent 06 publishes it.
 
-**Git policy:** `main` only. No branch, PR, worktree, force-push, reset, or cleanup was performed. Integration commit SHA: to be recorded in the follow-up ledger commit and final report. The shared `AGENTS/STATUS.md` remains Agent 01-owned.
+**Git policy:** `main` only. No branch, PR, worktree, force-push, reset, or cleanup was performed. Integration commit SHA: `05f0c7e74b7b6aaa89e3af5fd5537bb48648b746` (verified in `main` history). The task-ledger follow-up is the next commit after this integration commit. The shared `AGENTS/STATUS.md` remains Agent 01-owned.

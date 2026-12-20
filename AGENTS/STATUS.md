@@ -2,7 +2,7 @@
 
 **Reviewed:** 2026-12-20  
 **Branch:** `main`  
-**Latest GitHub commit observed during review:** `970860b77b30a8923e39b82314dc5a72b3add8db`  
+**Latest GitHub commit observed during review:** `baaec65561fac75be793c18358cc4e5ceb28c0da`  
 **Target runtime:** Owner's Windows PC + Docker Desktop. No remote server is currently available.
 
 ## Initial six-agent reports — assessed against current repository
@@ -10,7 +10,7 @@
 | Agent | Reported delivery | Current assessment |
 |---|---|---|
 | A1 CTO | Architecture, OSS evaluation, model strategy, roadmap, decisions | Docs exist on main. Architecture research delivered; traceability against source is still required. |
-| A2 Model | Local inference adapter and runtime profiles | Config and profile definitions exist. CPU profile must be enabled and MODEL_FILE is a placeholder by default. No actual model load or performance evidence. |
+| A2 Model | Local inference hardening, bounded adapter, SSE errors and manifest/tests | Source implemented; provider tests added under `tests/model/`. `IMPLEMENTED_UNVERIFIED`: no local pytest/Ruff/Docker execution available. Real GGUF load and hardware measurements remain unverified. |
 | A3 Backend | Agent runtime/tool/MCP/skills/memory architecture docs | Docs exist. Durable AgentRun worker/checkpoint/approval/Tool Registry/MCP execution not found in inspected code. create_all still runs on startup; no Alembic observed. |
 | A4 Frontend | React chat shell redesign and docs | App.tsx and design docs exist. Build/browser and Figma visual review have not been independently executed. |
 | A5 Memory | Knowledge package, SQLAlchemy models, extraction, chunking, retrieval and tests | Package and test files exist. Embeddings are validated but not persisted; no vector migration/index; no authenticated Workspace ACL or upload API. |

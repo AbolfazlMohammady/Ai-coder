@@ -1,0 +1,33 @@
+# Local Model Manifest (example schema)
+
+This repository does not select or download a model automatically. A manifest entry is an operator-reviewed declaration, not proof the artifact was downloaded or executed.
+
+```yaml
+schema_version: 1
+model:
+  id: owner-supplied/local-gguf
+  revision: "<immutable publisher revision or commit SHA>"
+  sha256: "<verified SHA-256 of the exact GGUF file>"
+  license: "<exact license identifier and source URL; verify before use>"
+  attribution: "<publisher and required attribution>"
+  artifact:
+    path: "models/gguf/<filename>.gguf"
+    format: GGUF
+    architecture: "<inspect from GGUF metadata>"
+    quantization: "<e.g. Q4_K_M; verify from metadata>"
+  runtime:
+    engine: "llama.cpp"
+    image: "<immutable release tag or image digest>"
+    context_cap: 4096
+    capabilities: ["text", "streaming"]
+  resources:
+    expected_ram_gib: "<estimate from model metadata plus runtime overhead>"
+    expected_vram_gib: 0
+    estimate_basis: "Unmeasured estimate; verify on the target Windows/Docker Desktop host."
+```
+
+## Model selection gate
+
+Before approving an artifact, verify its publisher, immutable revision, SHA-256, license/attribution, GGUF architecture support in the chosen llama.cpp release, quantization and context cap. Estimate RAM from the artifact size plus KV cache and runtime overhead; measure actual peak usage on the owner's hardware before publishing a performance claim. Do not select a model by parameter count alone.
+
+No model is recommended in this cycle: no candidate license/provenance and pinned llama.cpp image compatibility were verified against primary sources in this execution environment. Place an owner-reviewed GGUF manually under `models/gguf/`; application startup must never fetch weights.

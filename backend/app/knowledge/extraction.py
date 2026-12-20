@@ -64,7 +64,7 @@ def _docx(data: bytes) -> str:
         if element.tag.endswith("}t") and element.text:
             parts.append(element.text)
         elif element.tag.endswith("}p"):
-            parts.append("\\n")
+            parts.append("\n")
     return "".join(parts)
 
 
@@ -84,10 +84,10 @@ def _xlsx(data: bytes) -> str:
             for row in sheet.iter_rows(values_only=True):
                 values = ["" if item is None else str(item) for item in row]
                 if any(values):
-                    lines.append("\\t".join(values))
+                    lines.append("\t".join(values))
     finally:
         workbook.close()
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def _pdf(data: bytes) -> tuple[str, int]:
@@ -104,7 +104,7 @@ def _pdf(data: bytes) -> tuple[str, int]:
         raise
     except Exception as exc:
         raise FileProcessingError("Invalid or unsupported PDF") from exc
-    return "\\n\\n".join(pages), len(pages)
+    return "\n\n".join(pages), len(pages)
 
 
 def _metadata(filename: str, data: bytes, media_type: str) -> SourceMetadata:
@@ -144,7 +144,7 @@ def extract_file(
         text = _xlsx(data)
     elif suffix == ".csv":
         try:
-            text = "\\n".join("\\t".join(row) for row in csv.reader(io.StringIO(_decode(data))))
+            text = "\n".join("\t".join(row) for row in csv.reader(io.StringIO(_decode(data))))
         except csv.Error as exc:
             raise FileProcessingError("Invalid CSV file") from exc
     elif suffix in TEXT_EXTENSIONS:

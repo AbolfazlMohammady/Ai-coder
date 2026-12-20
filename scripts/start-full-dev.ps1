@@ -182,7 +182,7 @@ try {
     Write-Host "PostgreSQL data and named volumes were preserved."
 }
 catch {
-    Write-Error $_
+    Write-Host ("ERROR: " + $_) -ForegroundColor Red
     exit 1
 }
 finally {

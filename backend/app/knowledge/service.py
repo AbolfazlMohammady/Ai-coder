@@ -159,7 +159,11 @@ async def delete_chunk(session: AsyncSession, *, scope: ScopeRef,
 
 async def delete_source(session: AsyncSession, *, scope: ScopeRef,
                         source_id: UUID) -> bool:
-    source = await get_source(session, scope=scope, source_id=source_id)
+    source = await session.scalar(select(KnowledgeSource).where(
+        KnowledgeSource.id == source_id,
+        KnowledgeSource.scope_type == scope.scope.value,
+        KnowledgeSource.scope_id == scope.scope_id,
+    ).with_for_update())
     if source is None:
         return False
     await session.execute(delete(KnowledgeChunk).where(

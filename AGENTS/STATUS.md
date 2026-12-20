@@ -2,7 +2,7 @@
 
 **Reviewed:** 2026-12-20
 **Branch:** main
-**Latest main commit at A1 final integration review:** 8cfd902516805f98c932683c4116cfe018606b7e
+**CYCLE-02 historical A1 review commit:** 8cfd902516805f98c932683c4116cfe018606b7e
 **Target runtime:** Owner's Windows PC + Docker Desktop; no dedicated server assumed.
 **Verification mode:** GitHub source review plus agent-provided isolated test evidence; no local full checkout or Docker runtime.
 
@@ -63,3 +63,38 @@ No production code, Compose, tests, frontend/Figma or another agent's task ledge
 - No CYCLE-02 final gate is marked TESTED_PASS. A2/A3/A4/A5 source deliveries are IMPLEMENTED_UNVERIFIED; A6 remains IN_PROGRESS.
 
 Status vocabulary: NOT_STARTED, IN_PROGRESS, IMPLEMENTED_UNVERIFIED, TESTED_PASS, BLOCKED, DONE.
+
+
+## CYCLE-03 — Product UX, Background Infrastructure & Observability
+
+**Latest main commit at CYCLE-03 architecture review:** 35273e64a2d0f8e93d72dd938fa7dc61eb62681e  
+**A1 architecture delivery:** IMPLEMENTED_UNVERIFIED — contracts and documentation committed; no runtime implementation or acceptance test is claimed.
+
+| Order | Agent | CYCLE-03 responsibility | Status at A1 handoff |
+|---:|---|---|---|
+| 1 | A1 | ADR-018, Redis/Celery ownership, outbox, health/readiness, metrics and cross-agent boundaries | IMPLEMENTED_UNVERIFIED |
+| 2 | A3 | Celery app, Redis broker, outbox/dispatcher, task status/retry/deadline infrastructure; preserve AgentRun | NOT_STARTED |
+| 3 | A5 | Asynchronous Knowledge processing, persisted parser states, idempotency/scope/retry tests | NOT_STARTED |
+| 4 | A6 | Workers/observability Compose profiles, exporters, dashboards, image pins, PowerShell runner | NOT_STARTED |
+| 5 | A2 | Model service health, loaded state, model identity, normalized failure visibility and tests | NOT_STARTED |
+| 6 | A4 | Control audit, full light/dark/system theme, chat UX, responsive/browser review | NOT_STARTED |
+| 7 | A1 | Final integration review and shared status reconciliation | NOT_STARTED |
+
+### Accepted CYCLE-03 architecture contracts
+
+- AgentRun remains PostgreSQL-owned and is not moved to Celery.
+- Celery first handles Knowledge ingestion; Redis is broker only; PostgreSQL owns durable job state.
+- A transactional outbox bridges PostgreSQL commit and broker publication; Celery delivery is at-least-once and handlers are idempotent.
+- Default Compose remains db + api + web; workers and observability are opt-in profiles.
+- Celery Beat is deferred until a real scheduled task exists.
+- API liveness, PostgreSQL readiness, inference readiness and optional worker/queue health are distinct.
+- Prometheus metrics use real values and low-cardinality labels; no user content or identifiers as labels.
+- Redis, worker, exporters and monitoring are internal; Flower/Grafana bind to loopback; no Docker socket.
+- Details: docs/ADR/ADR-018-celery-observability.md.
+
+### CYCLE-03 verification status
+
+- A1 read GitHub main and relevant source/docs. No local git status/fetch was available.
+- No PowerShell, Docker Compose, backend/frontend test, Ruff, browser or metrics command was executed by A1.
+- No runtime service is claimed implemented or TESTED_PASS by this A1 handoff.
+- Prior CYCLE-02 status below is historical and does not establish CYCLE-03 acceptance.

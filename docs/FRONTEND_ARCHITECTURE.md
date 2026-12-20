@@ -2,7 +2,7 @@
 
 **Status:** CYCLE-02 frontend implementation prepared; build and browser verification remain unverified.  
 **Target:** Windows 11 + Docker Desktop, local-first, resource-conscious.  
-**Branch policy:** main only; no commit/push performed.
+**Branch policy:** main only; Agent 04 CYCLE-02 integration was committed directly to `main` with owner authorization. No branch, PR, worktree or force-push was used.
 
 ## Runtime stack
 

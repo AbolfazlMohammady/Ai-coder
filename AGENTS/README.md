@@ -31,6 +31,8 @@ Repository: https://github.com/AbolfazlMohammady/Ai-coder
 
 - `AGENTS/AGENT-XX.md`: current task, acceptance criteria, dependencies and status for each agent.
 - `AGENTS/PROMPTS/AGENT-XX.md`: full reusable role prompt. The per-cycle task is read from the matching task ledger.
+- `AGENTS/CYCLE-04/README.md`: current cycle overview, shared constraints and execution order.
+- `AGENTS/CYCLE-04/AGENT-0X.md`: independent CYCLE-04 assignment for each agent; give the matching file to that agent alongside its reusable role prompt.
 - `AGENTS/STATUS.md`: shared milestone status and blockers.
 - `AGENTS/DECISIONS.md`: changes to cross-agent contracts.
 - `tests/README.md`: canonical local test entry point.

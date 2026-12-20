@@ -191,3 +191,47 @@ Evaluation dimensions: model capability, tool-call schema accuracy, coding task 
 - Multi-node: only after observed needs; externalize DB/cache/object storage, worker pools, GPU pools and sandbox hosts. Do not introduce Kubernetes prematurely.
 
 See DEPLOYMENT.md, SECURITY.md, OPERATIONS.md, TESTING.md, MODEL_STRATEGY.md and OPEN_SOURCE_EVALUATION.md for detailed contracts.
+
+
+## 15. CYCLE-02 implementation traceability (observed source state)
+
+Source reviewed on 2026-12-20 after A2's inference-hardening and explicit-mode commits. Source presence is not runtime verification. Status vocabulary is defined in AGENTS/README.md.
+
+| Capability | Observed implementation / evidence | Status | Owner / dependency |
+|---|---|---|---|
+| Web chat shell | frontend/src/App.tsx; React + Vite. A4 owns frontend and Figma. | IMPLEMENTED_UNVERIFIED (owner reports cycle work complete; no build/browser evidence visible to A1) | A4; preserve its work |
+| Conversation persistence | backend/app/models.py: Conversation, Message; backend/app/routers/conversations.py: list/create/messages/chat | IMPLEMENTED_UNVERIFIED | A3; requires later identity scope |
+| Local inference configuration | backend/app/config.py: INFERENCE_MODE and self-hosted backend validation; provider registry selects mock or local | IMPLEMENTED_UNVERIFIED | A2 |
+| Demo mock | backend/app/providers/mock.py; registry and model router expose deterministic demo mode with explicit not-an-AI-model labelling | IMPLEMENTED_UNVERIFIED | A2; demo/test only |
+| Local inference service | compose.yaml: llama.cpp in cpu profile; placeholder GGUF path until operator supplies a file; Compose mode wiring still requires A6 integration | IMPLEMENTED_UNVERIFIED; real model not verified | A2 + A6 |
+| Provider transport | backend/app/providers/base.py; openai_compatible.py has bounded concurrency, connect/read/overall deadlines, typed failures and strict SSE parsing | IMPLEMENTED_UNVERIFIED; text-only protocol adapter | A2; not OpenAI-hosted service |
+| GPU engines | compose.yaml: vLLM/SGLang optional profiles | IMPLEMENTED_UNVERIFIED; no GPU passthrough test | A2/A6 |
+| Health | backend/app/main.py liveness/readiness; model router/provider health | IMPLEMENTED_UNVERIFIED; DB readiness is not inference readiness | A2/A6; D-017 |
+| Authentication / sessions | No user/session/auth model or auth dependency in inspected backend | NOT_STARTED | A3 |
+| Workspace / tenant authorization | Conversation and Message have no owner/workspace columns; knowledge scope strings are not auth | NOT_STARTED | A3 + A5 |
+| Schema migrations | backend/app/main.py executes Base.metadata.create_all in lifespan; no Alembic tree/config found | NOT_STARTED | A3; D-012 |
+| Durable runs / worker / replay / cancel | No AgentRun/RunEvent/checkpoint lifecycle or replay/cancel endpoint found in inspected paths | NOT_STARTED | A3; D-013 |
+| Typed tool calls / tool registry | Provider contract returns text deltas; no invocation registry or permission enforcement found | NOT_STARTED | A2 + A3; D-014 |
+| MCP runtime | No MCP client/server manager or real protocol execution found | NOT_STARTED | A3; D-014 |
+| Skills runtime | No skill catalog/loader/scope or policy enforcement found | NOT_STARTED | A3 |
+| Sandbox / coding workspace | No restricted command runner; do not execute model-produced shell in API or host | NOT_STARTED | A6 + A3; D-015 |
+| Knowledge source/chunk persistence | backend/app/knowledge/models.py defines KnowledgeSource/KnowledgeChunk/MemoryRecord; service/extraction/chunking code exists | IMPLEMENTED_UNVERIFIED | A5; migrations currently absent |
+| Lexical retrieval | backend/app/knowledge/retrieval.py has lexical scoring and optional in-memory embedding similarity; not a persisted vector index | IMPLEMENTED_UNVERIFIED; lexical primitive only | A5 |
+| Embedding persistence / vector RAG | No pgvector column, extension or migration found; embeddings are not persisted | NOT_STARTED | A5 + A2 + A3 |
+| File upload API / object storage | No authenticated upload endpoint or object-storage runtime found | NOT_STARTED | A5 + A6 |
+| Vision / multimodal inference | Provider is still text-streaming; no image content path or vision capability negotiation | NOT_STARTED | A2 + A5 |
+| Model provider tests | tests/model/test_provider.py: isolated httpx.MockTransport cases; tests/model/test_mode_config.py added by A2 | IMPLEMENTED_UNVERIFIED; source exists, not executed in this review | A2/A6 |
+| Test harness / Windows E2E | Root tests/ exists; no executed PowerShell/Docker/pytest/npm output available to A1 | BLOCKED for this review | A6 + owner |
+
+### Evidence boundary
+
+The source paths above were read from GitHub main. This review cannot inspect a local clone's uncommitted changes, run PowerShell, invoke Docker Desktop, load a model artifact, perform browser QA or establish the owner's CPU/RAM/GPU. No test is marked TESTED_PASS. A GitHub ref/tree inspection is not equivalent to git status or git fetch origin in the owner's clone.
+
+### Minimal local operating envelope
+
+- Windows 11 + Docker Desktop is the target; no dedicated server is assumed.
+- Keep the base graph minimal. Add workers, Redis, vector store, telemetry, browser automation and sandbox only when the corresponding code path is active and resource cost justified.
+- Inference modes must be explicit. Mock is deterministic demo/test only and visibly identified as not an AI model; local mode uses an operator-supplied artifact. Compose mode wiring remains an A6 integration task.
+- Never download model weights on startup. Exactly one inference engine profile at a time; GPU services are opt-in.
+- CPU/RAM limits and model-size recommendation must be measured on the owner's hardware before values are prescribed. Keep context, output and concurrency bounded; do not invent hardware benchmarks.
+- API readiness currently verifies database access only. It must not be interpreted as proof that the configured inference server is reachable or chat is usable.

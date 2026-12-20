@@ -1,3 +1,16 @@
+> **Current execution charter (supersedes conflicting historical proposals below):** AI-Coder is self-hosted and open-weight first. No hosted commercial LLM API key is required or permitted as an automatic fallback. OpenAI-compatible HTTP is a local transport format, not a dependency on OpenAI. The active target is the owner's Windows PC with Docker Desktop; no dedicated server is assumed. The default development path must be low-resource and must not download model weights on startup. Hosted-provider references and the older “hosted or self-hosted” / “optional local inference” wording below are historical options, not current product requirements. See AGENTS/DECISIONS.md D-002/D-003/D-007 and docs/MODEL_STRATEGY.md.
+
+## Current execution baseline — CYCLE-02 (2026-12-20)
+
+- **Verified source shape:** React + TypeScript + Vite; FastAPI + SQLAlchemy async; PostgreSQL Compose service; request-bound conversation streaming; local OpenAI-compatible text provider with bounded concurrency, deadlines and typed errors; explicit mock/local configuration and demo-labelled mock provider are present in source.
+- **Not verified:** local model load, Docker Desktop end-to-end startup, GPU pass-through, hardware capacity, frontend build/browser behavior, and test execution.
+- **Not yet implemented in inspected source:** authentication, workspace authorization, Alembic migrations, durable agent worker/run replay/cancel, typed tools/MCP execution, sandbox, authenticated file uploads, persisted embeddings/pgvector and vision request support.
+- **Knowledge distinction:** lexical retrieval helper and document/chunk models exist; scope identifiers alone do not enforce user authorization. In-memory optional vector scoring is not persisted vector RAG.
+- **Inference distinction:** readiness currently checks the database, not whether llama.cpp is running or a model can generate tokens. llama.cpp is opt-in via Compose cpu profile and its example model path is a placeholder until the operator supplies a file. A2 has introduced INFERENCE_MODE=mock|local, but Compose mode wiring remains an A6 integration task.
+- **Frontend ownership:** A4 owns React, visual design, Figma and responsive QA. Other agents must preserve A4 changes and integrate against actual API contracts only.
+- **Test location:** root tests/ is canonical for every maintained test, fixture, compose override and test instruction (D-004). Existing backend/tests/ is legacy and must be consolidated by owning implementation/QA agents, not by A1.
+- **Evidence:** no runtime or test result is implied by these source observations. Use IMPLEMENTED_UNVERIFIED until owner-run Docker Desktop evidence or passing CI exists.
+
 # AI-Coder — Project Context & Execution Charter
 
 > Foundational product, architecture, and engineering context. Living document. Initial repository inspection: public repository, main branch, currently contains only a minimal README.

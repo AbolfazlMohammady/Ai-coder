@@ -94,3 +94,21 @@ Acceptance: reproducible install, measured capacity envelope, tested restore and
 - Claiming open-weight parity with closed frontier models without benchmark evidence.
 - Introducing microservices/Kubernetes before measured need.
 - Enabling unrestricted arbitrary shell, Docker socket access or auto-executing third-party plugins.
+
+
+## CYCLE-02 integration order and exit gates
+
+1. **A2 provider + A6 harness/Compose:** preserve A2's explicit mock/local split and adapter failure semantics. A6 must wire Compose defaults to the intended deterministic mock/demo path without hosted keys or weight downloads, and make local llama.cpp opt-in with a supplied GGUF. Validate the pinned llama.cpp command/health path and fail clearly for absent/unreadable model files.
+2. **A3 migrations + identity:** replace startup create_all only with a forward-only Alembic baseline/adoption path that preserves existing local data. Define owner/workspace identifiers and authorization before A5 claims tenant security.
+3. **A3 durable run vertical slice:** persistent run state, monotonic sequenced events, deterministic read-only mock tool, replay and persisted cooperative cancellation. Browser SSE disconnect must not own worker lifetime. Start with a single local worker; add Redis only with explicit need and measured resource budget.
+4. **A5 safe ingestion/retrieval:** explicit transaction boundary, scope-checked list/get/delete and deterministic bounded lexical retrieval with source/chunk provenance. Scope fields alone are not authorization. Do not claim vector RAG before persisted embeddings and migrations.
+5. **A4 frontend integration:** preserve A4-owned UI/Figma changes. Connect only to implemented API contracts; unavailable run/project/file features must be disabled or clearly marked as previews.
+6. **Cross-cutting verification:** root tests/ is canonical (D-004/D-016). Local Docker Desktop logs or successful CI are required for TESTED_PASS.
+
+### CYCLE-02 blockers
+
+- No local owner machine/Docker/PowerShell execution channel is available to this architecture review.
+- Local hardware is unknown; model choice, memory limits and throughput targets remain uncommitted.
+- A2 has implemented mock/local selection and provider hardening, but Compose mode wiring, CPU profile verification and real GGUF load remain open with A6.
+- Shared durable run/provider/migration contracts still require A3/A2 implementation and integration tests.
+- Existing backend/tests/ remains legacy placement. A1 does not move it; A6 coordinates consolidation with A2/A3/A5.

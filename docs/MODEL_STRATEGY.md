@@ -88,3 +88,15 @@ If no NVIDIA device is available, check `lspci` and `/dev/dri`. Hardware validat
 - Never fall back from local to remote on timeout/error.
 - Keep inference endpoints private and behind an authenticated gateway if remote access is ever needed.
 - Log profile/revision and routing decision without logging prompt content or secrets.
+
+
+## 8. CYCLE-02 operational policy (binding)
+
+- AI-Coder orchestrates open-weight models; it is not training its own foundation model in this cycle.
+- The default product route is self-hosted/local. Commercial hosted LLM credentials are neither required nor included in default configuration. No error, timeout, unavailable model or overload condition may silently route prompts, repository files or memory to a hosted service.
+- An /v1 path or OpenAI-compatible schema describes wire compatibility only. It does not imply OpenAI cloud usage, provider equivalence, tool-call parity, vision support or cancellation support.
+- CPU llama.cpp, vLLM and SGLang are alternative deployment profiles, not concurrent default services. GPU inference remains opt-in pending inspection of the actual Windows/Docker Desktop hardware.
+- INFERENCE_MODE=mock is a deterministic demo/test fixture, explicitly labelled as not an AI model. It must never be treated as local model inference or evidence of model quality. INFERENCE_MODE=local uses the configured operator-controlled runtime.
+- No model weights are fetched automatically by Compose or application startup. The operator supplies a model file/revision and accepts its license. A manifest records immutable revision/hash, license, quantization, engine/image version, context cap and measured host requirements.
+- Do not advertise a model as suitable until the owner provides CPU/RAM/GPU/VRAM data and an actual load/latency test. Any resource envelope before then is a proposal, not a measured result.
+- Current provider still exposes text streaming, not normalized tool calls, image parts, embedding, usage or general capability negotiation. Unsupported features must fail explicitly.

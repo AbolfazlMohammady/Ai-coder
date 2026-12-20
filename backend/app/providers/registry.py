@@ -6,10 +6,10 @@ from app.providers.openai_compatible import OpenAICompatibleProvider
 
 @lru_cache
 def get_chat_provider() -> OpenAICompatibleProvider:
-    backend = settings.inference_backend.strip().lower()
     supported = {"vllm", "sglang", "llama.cpp", "llama_cpp", "ollama", "openai-compatible"}
+    backend = settings.inference_backend.strip().lower()
     if backend not in supported:
         raise ValueError(f"Unsupported inference backend: {settings.inference_backend}")
-    # vLLM, SGLang, llama.cpp and Ollama expose compatible protocol surfaces.
-    # Their engine-specific launch/configuration remains in Compose and model profiles.
+    # These runtimes share a compatible wire protocol; engine-specific behavior is
+    # configured at process launch and is not assumed to be capability-equivalent.
     return OpenAICompatibleProvider()

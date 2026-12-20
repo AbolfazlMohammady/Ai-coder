@@ -19,6 +19,7 @@ All test fixtures use deterministic providers or `httpx.MockTransport`; they do 
 - Capability metadata currently advertises only text streaming and cooperative cancellation. Tool calls, vision, embeddings and reasoning-effort negotiation remain unsupported by this adapter.
 - Model IDs are runtime identifiers, never filesystem paths or model artifact filenames. Model catalog lists are not returned by the public status endpoints.
 - Status failures use bounded error codes such as `inference_unavailable`, `inference_auth_failed`, `inference_timeout`, `inference_overloaded`, `inference_protocol_error`, `inference_upstream_disconnected` and `configured_model_not_loaded`. Responses do not expose the internal inference URL or transport exception details.
+- Concurrency limits are shared across request-scoped provider instances on the same API event loop. Tests cover this cross-instance bound and queue admission timeout.
 - Inference metrics use bounded-cardinality labels; they never include model IDs, URLs, prompts or user identifiers.
 
 For real local inference, copy `.env.example` to `.env`, set `INFERENCE_MODE=local`, select one supported local backend, provide the exact model ID and manually supply the model artifact before starting its opt-in runtime profile. Startup never downloads weights.

@@ -5,6 +5,7 @@ from contextlib import aclosing
 from time import perf_counter
 from typing import Any
 from urllib.parse import urlparse
+from weakref import WeakKeyDictionary
 
 import httpx
 
@@ -21,6 +22,23 @@ from app.providers.metrics import (
     INFERENCE_TIME_TO_FIRST_TOKEN,
     normalize_backend,
 )
+
+
+_SEMAPHORES_BY_LOOP: WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[tuple[str, int], asyncio.Semaphore]
+] = WeakKeyDictionary()
+
+
+def _shared_semaphore(base_url: str, limit: int) -> asyncio.Semaphore:
+    """Share admission control across per-request provider instances on one event loop."""
+    loop = asyncio.get_running_loop()
+    loop_semaphores = _SEMAPHORES_BY_LOOP.setdefault(loop, {})
+    key = (base_url, limit)
+    semaphore = loop_semaphores.get(key)
+    if semaphore is None:
+        semaphore = asyncio.Semaphore(limit)
+        loop_semaphores[key] = semaphore
+    return semaphore
 
 
 def _safe_model_id(value: object) -> str | None:
@@ -90,7 +108,6 @@ class OpenAICompatibleProvider:
             pool=settings.llm_connect_timeout_seconds,
         )
         self.overall_timeout = settings.llm_timeout_seconds
-        self._semaphore = asyncio.Semaphore(settings.llm_max_concurrency)
 
     @property
     def _headers(self) -> dict[str, str]:
@@ -471,10 +488,11 @@ class OpenAICompatibleProvider:
         outcome = "success"
         error_code = "none"
         acquired = False
+        semaphore = _shared_semaphore(self.base_url, settings.llm_max_concurrency)
         try:
             # The deadline includes admission wait as well as the complete stream.
             async with asyncio.timeout(self.overall_timeout):
-                async with self._semaphore:
+                async with semaphore:
                     acquired = True
                     try:
                         async for piece in self._stream_request(payload):

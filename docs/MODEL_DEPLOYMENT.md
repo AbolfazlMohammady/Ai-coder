@@ -18,11 +18,11 @@ docker compose ps
 docker compose logs -f api llama-cpp
 ```
 
-Weights are not downloaded by container startup. CPU mode uses `MODEL_GPU_LAYERS=0`; use non-zero offload only after checking GPU compatibility and available VRAM. A missing model file must fail before the inference service starts.
+Weights are not downloaded by container startup. CPU mode uses `MODEL_GPU_LAYERS=0`; use non-zero offload only after checking GPU compatibility and available VRAM. The Compose CPU profile still uses a placeholder filename and does not yet have a verified artifact preflight. Do not start it until A6 implements fail-fast checks for file existence, readability, GGUF format and bounded context configuration.
 
 ### NVIDIA: vLLM
 
-Install a compatible NVIDIA driver and NVIDIA Container Toolkit. Verify `nvidia-smi` on the host and Docker GPU passthrough before launching. Set `INFERENCE_BACKEND=vllm`, `LLM_BASE_URL=http://vllm:8000/v1`, `LLM_MODEL`, `MODEL_CONTEXT_SIZE`, `HF_HOME` and any gated-model secret through the approved secret mechanism. Start only after explicit operator configuration:
+**Not ready for use as currently defined in Compose:** the current service passes a Hugging Face model ID directly to vLLM and mounts a cache. An empty cache can trigger a weight download when the container starts. Do not launch this profile until A6 changes it to require an operator-prepared local artifact/cache or a separate explicit import/download action. Install a compatible NVIDIA driver and NVIDIA Container Toolkit. Verify `nvidia-smi` on the host and Docker GPU passthrough before launching. Set `INFERENCE_BACKEND=vllm`, `LLM_BASE_URL=http://vllm:8000/v1`, `LLM_MODEL`, `MODEL_CONTEXT_SIZE`, `HF_HOME` and any gated-model secret through the approved secret mechanism. Start only after explicit operator configuration:
 
 ```powershell
 docker compose --profile vllm up -d
@@ -33,7 +33,7 @@ The example image is configurable. For production, pin a tested release/digest. 
 
 ### NVIDIA: SGLang
 
-Set `INFERENCE_BACKEND=sglang`, `LLM_BASE_URL=http://sglang:30000/v1` and the exact model ID, then start only the SGLang profile:
+**Not ready for use as currently defined in Compose:** the current service passes a Hugging Face model ID directly to SGLang and mounts a cache. An empty cache can trigger a weight download when the container starts. Do not launch this profile until A6 changes it to require an operator-prepared local artifact/cache or a separate explicit import/download action. Set `INFERENCE_BACKEND=sglang`, `LLM_BASE_URL=http://sglang:30000/v1` and the exact model ID, then start only the SGLang profile:
 
 ```powershell
 docker compose --profile sglang up -d

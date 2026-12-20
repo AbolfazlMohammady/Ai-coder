@@ -163,6 +163,39 @@ async def test_concurrency_is_bounded_and_cancel_releases_slot(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_concurrency_limit_is_shared_across_provider_instances(monkeypatch):
+    active = 0
+    peak = 0
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handler(request):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        entered.set()
+        await release.wait()
+        active -= 1
+        return httpx.Response(200, text="data: [DONE]\n\n")
+
+    first_provider = make_provider(monkeypatch, handler)
+    second_provider = OpenAICompatibleProvider()
+    first = asyncio.create_task(
+        _consume(first_provider, [{"role": "user", "content": "first"}])
+    )
+    await entered.wait()
+    second = asyncio.create_task(
+        _consume(second_provider, [{"role": "user", "content": "second"}])
+    )
+    await asyncio.sleep(0.02)
+
+    assert peak == 1
+    release.set()
+    await asyncio.gather(first, second)
+    assert peak == 1
+
+
+@pytest.mark.asyncio
 async def test_queue_wait_is_bounded_and_reports_overload(monkeypatch):
     entered = asyncio.Event()
     release = asyncio.Event()

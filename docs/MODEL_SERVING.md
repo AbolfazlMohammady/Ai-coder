@@ -2,7 +2,7 @@
 
 ## Scope
 
-AI-Coder owns model-serving configuration and calls a private inference endpoint. It does not require OpenAI, Anthropic, Gemini, OpenRouter, or another hosted model API. Model files are supplied explicitly by the operator; application startup never downloads weights.
+AI-Coder owns model-serving configuration and calls a private inference endpoint. It does not require OpenAI, Anthropic, Gemini, OpenRouter, or another hosted model API. The API process does not download weights. Runtime profiles must use operator-supplied artifacts or an explicit import/download action; the current vLLM and SGLang Compose profiles still need A6 changes before they meet this requirement.
 
 ## Architecture
 
@@ -15,7 +15,7 @@ The `/v1` path is an OpenAI-compatible wire protocol only; the default URL point
 - `ChatProvider.stream()` yields incremental text deltas from the selected local runtime.
 - `ProviderError.as_dict()` exposes stable `code` and safe `message` fields. The adapter does not expose upstream credentials, raw exception strings, or its configured base URL.
 - `ProviderCapabilities` reports only adapter behavior that is actually implemented. Current local adapter supports text streaming and cooperative cancellation by closing/cancelling the async stream. Tool calls, vision, embeddings and reasoning-effort negotiation are explicitly false.
-- The provider uses bounded concurrency, connect/read/overall deadlines and an overall deadline that includes time waiting for a concurrency slot. Queue saturation returns `inference_overloaded`.
+- The provider uses a per-event-loop, per-runtime shared concurrency limiter across request-scoped provider instances, connect/read/overall deadlines and an overall deadline that includes time waiting for a concurrency slot. Queue saturation returns `inference_overloaded`.
 - Cancellation propagates through the async generator and closes the HTTP streaming context; the semaphore slot is released.
 
 ## Model status is not one boolean
@@ -57,7 +57,7 @@ Profiles are routing presets, not proof of capability. Capabilities must be eval
 
 Runtime ports are not published to the host. The Compose inference network is internal; the API is the only service attached to both app and inference networks. Do not mount Docker socket, host home or arbitrary workspace paths into the inference container. Keep Hub tokens out of image build args, command arguments and logs; use secret injection for gated weights. Runtime API keys do not replace network isolation and application authorization.
 
-Weights are not downloaded on API startup. llama.cpp mounts a host model directory read-only; GPU runtimes may use a persistent cache only when an operator explicitly configures the profile. Pin exact image tags/digests for production.
+The default mock path and llama.cpp path use operator-supplied artifacts; llama.cpp mounts a host model directory read-only. **The current vLLM and SGLang Compose profiles pass remote Hugging Face model IDs and may download weights when their containers start if the cache is empty. Do not launch those profiles until A6 makes the artifact/cache operator-supplied or adds a separate explicit import/download action.** Pin exact image tags/digests for production.
 
 ## Operational notes
 

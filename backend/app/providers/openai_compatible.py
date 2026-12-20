@@ -9,11 +9,7 @@ from app.providers.base import GenerationOptions
 
 
 class OpenAICompatibleProvider:
-    """Adapter for self-hosted runtimes exposing the OpenAI chat-completions protocol.
-
-    The default target is a private Docker service. Remote endpoints must be explicitly
-    configured by an operator; no vendor-hosted endpoint is selected implicitly.
-    """
+    """Streaming adapter for self-hosted runtimes implementing chat completions."""
 
     def __init__(self) -> None:
         self.base_url = settings.llm_base_url.rstrip("/")
@@ -24,9 +20,10 @@ class OpenAICompatibleProvider:
 
     @property
     def _headers(self) -> dict[str, str]:
-        # A local runtime may ignore the bearer token; keeping it configurable allows
-        # an authenticated internal gateway without hard-coding a cloud credential.
-        return {"Authorization": f"Bearer {settings.llm_api_key}", "Content-Type": "application/json"}
+        return {
+            "Authorization": f"Bearer {settings.llm_api_key}",
+            "Content-Type": "application/json",
+        }
 
     async def health(self) -> bool:
         try:
@@ -37,13 +34,10 @@ class OpenAICompatibleProvider:
             return False
 
     async def stream(
-        self,
-        messages: list[dict[str, str]],
-        options: GenerationOptions | None = None,
+        self, messages: list[dict[str, str]], options: GenerationOptions | None = None
     ) -> AsyncIterator[str]:
         generation = options or GenerationOptions(
-            temperature=settings.llm_temperature,
-            max_tokens=settings.llm_max_tokens,
+            temperature=settings.llm_temperature, max_tokens=settings.llm_max_tokens
         )
         payload: dict[str, object] = {
             "model": settings.llm_model,
@@ -57,15 +51,12 @@ class OpenAICompatibleProvider:
             payload["seed"] = generation.seed
         if generation.stop:
             payload["stop"] = generation.stop
-        # reasoning_effort is intentionally not sent generically: engines and models
-        # use different parameter names. A future adapter can map it per model profile.
+        # Reasoning parameter names differ by runtime/model and are never guessed here.
 
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             async with client.stream(
-                "POST",
-                f"{self.base_url}/chat/completions",
-                headers=self._headers,
-                json=payload,
+                "POST", f"{self.base_url}/chat/completions",
+                headers=self._headers, json=payload
             ) as response:
                 response.raise_for_status()
                 async for line in response.aiter_lines():
@@ -82,5 +73,4 @@ class OpenAICompatibleProvider:
                         if isinstance(content, str) and content:
                             yield content
                     except (ValueError, KeyError, IndexError, TypeError):
-                        # Ignore non-content protocol frames, not provider failures.
                         continue

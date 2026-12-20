@@ -1,9 +1,6 @@
 # Opt-in full development stack.
 # Usage: docker compose -f compose.yaml -f compose.full-dev.yaml --profile full-dev up -d --build
 services:
-  db:
-    profiles: ["full-dev"]
-
   api:
     environment:
       INFERENCE_MODE: ${INFERENCE_MODE:-mock}

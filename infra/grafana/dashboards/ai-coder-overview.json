@@ -52,14 +52,6 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Background job outcomes",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 13 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "expr": "sum by (outcome) (rate(ai_coder_background_job_outcomes_total[5m]))", "legendFormat": "{{outcome}}", "refId": "A" }]
-    },
-    {
-      "id": 7,
-      "type": "timeseries",
       "title": "Pending outbox messages",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 13 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },

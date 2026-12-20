@@ -14,7 +14,7 @@
 | A2 Model | Lightweight local inference, mock/local split, bounded provider behavior | IMPLEMENTED_UNVERIFIED | Provider tests/config/demo mock source added; Compose mode wiring, CPU/GGUF and runtime test remain A6/owner dependencies |
 | A3 Backend | Alembic + durable AgentRun/event/replay/cancel slice | IMPLEMENTED_UNVERIFIED | Source slice committed; Postgres/Docker/API tests still need execution; A4 UI integration remains coordinated follow-up |
 | A4 Frontend | UI/UX and Figma delivery | IMPLEMENTED_UNVERIFIED | Owner says A4 CYCLE-02 complete; preserve all frontend/Figma work; build/browser evidence unavailable in this review |
-| A5 Memory | Safe text ingestion, scope-aware CRUD and lexical retrieval | IN_PROGRESS | Models/helpers exist; no auth ACL or persisted embeddings/vector migration |
+| A5 Memory | Safe text ingestion, scope-aware CRUD and lexical retrieval | IMPLEMENTED_UNVERIFIED | Transaction contract, scope-filtered source/chunk operations, idempotent ingestion and lexical retrieval committed; tests added but not executed. No authenticated ACL/vector persistence. |
 | A6 DevOps/QA | Windows PowerShell runner, lightweight Compose profiles, test/security evidence | IN_PROGRESS | Compose must wire mock/local config; Docker Desktop verification remains outstanding |
 
 ## Observed implementation baseline
@@ -26,7 +26,7 @@
 5. API startup no longer creates tables implicitly; Alembic config and an additive create-missing-tables migration now exist. Upgrade behavior is not yet verified against Docker Desktop PostgreSQL.
 6. Conversation and Message still have no owner/workspace keys or auth boundary. Existing chat remains request-bound. A separate local durable AgentRun/event/replay/cancel path is now present, but its runtime behavior is unverified.
 7. Provider interface emits text strings only. Tool calls, vision parts, embeddings, standardized cancellation and capability negotiation are not present in the inspected adapter contract.
-8. Knowledge source/chunk models and lexical retrieval helper exist; vector values are not persisted and scope IDs do not authorize a user.
+8. A5 completed scoped source/chunk operations and lexical search in `backend/app/knowledge/service.py`; ingestion is idempotent on scope+SHA-256 and caller-transaction-owned. New memory/file tests are source-only evidence and remain IMPLEMENTED_UNVERIFIED. Vector values are not persisted and scope IDs do not authorize a user.
 9. Existing tests under backend/tests/ are legacy placement. D-004/D-016 require all maintained tests, fixtures, overrides and test instructions under root tests/. A1 did not move another owner's files.
 10. No tests/build/model/Docker/browser checks were run by this GitHub-only review. GitHub Actions returned no workflow runs for the Agent 03 implementation commit.
 
@@ -47,7 +47,7 @@ Changed A3 paths: backend/app/agent_models.py, agent_runtime.py, agent_tools.py,
 - [ ] Auth and workspace isolation exist before multi-user/public use or user/project memory exposure.
 - [ ] Durable run survives HTTP disconnect, persists ordered events, supports replay and cooperative cancellation.
 - [ ] Tool invocation is typed, schema-validated and permission-gated; MCP/skills are not claimed before runtime tests.
-- [ ] Knowledge ingestion/list/get/delete is transactional and scoped; embeddings/vision remain unclaimed until stored and tested.
+- [ ] Knowledge ingestion/list/get/delete transaction and scope behavior verified by pytest/PostgreSQL; A5 code/tests currently IMPLEMENTED_UNVERIFIED. Embeddings/vision remain unclaimed until stored and tested.
 - [ ] A4 UI/Figma changes remain intact and frontend build/browser checks pass.
 - [ ] Single root tests/run-tests.ps1 captures exact commands/results and returns nonzero on required failures.
 - [ ] All tests/fixtures/docs created or migrated in CYCLE-02 live under root tests/; local output is under ignored/redacted tests/results/.

@@ -104,6 +104,16 @@ def test_model_id_is_trimmed():
     assert config.llm_model == "model-a"
 
 
+def test_provider_factory_selects_explicit_local_runtime(monkeypatch):
+    from app.providers import registry
+    from app.providers.openai_compatible import OpenAICompatibleProvider
+
+    monkeypatch.setattr(registry.settings, "inference_mode", "local")
+    monkeypatch.setattr(registry.settings, "inference_backend", "llama.cpp")
+
+    assert isinstance(get_chat_provider(), OpenAICompatibleProvider)
+
+
 def test_provider_factory_selects_explicit_mock(monkeypatch):
     from app.providers import registry
 

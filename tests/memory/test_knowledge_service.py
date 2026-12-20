@@ -57,7 +57,9 @@ def session():
                 column.type = GenericUUID(as_uuid=True)
             elif isinstance(column.type, JSONB):
                 column.type = SQLiteJSON()
-    Base.metadata.create_all(engine)
+    Base.metadata.create_all(engine, tables=[
+        KnowledgeSource.__table__, KnowledgeChunk.__table__, MemoryRecord.__table__,
+    ])
     with Session(engine, expire_on_commit=False) as db:
         yield AsyncSessionFacade(db)
     engine.dispose()

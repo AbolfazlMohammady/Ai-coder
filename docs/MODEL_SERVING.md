@@ -2,64 +2,47 @@
 
 ## Scope
 
-AI-Coder owns the model-serving configuration and calls a private inference endpoint. The app does not download weights on API startup and does not require OpenAI, Anthropic, Gemini, OpenRouter, or another hosted model API. The default profile is a portable llama.cpp server; operators can select another runtime profile.
+AI-Coder owns model-serving configuration and calls a private inference endpoint. It does not require OpenAI, Anthropic, Gemini, OpenRouter, or another hosted model API. The default profile is a portable llama.cpp server. Model files are supplied explicitly by the operator.
 
 ## Architecture
 
-```text
-React UI
-   |
-FastAPI model gateway
-   |  provider adapter (OpenAI-compatible wire protocol)
-   |
-private Docker network
-   +-- llama.cpp (default portable profile)
-   +-- vLLM (NVIDIA throughput profile)
-   +-- SGLang (alternative NVIDIA profile)
-   +-- Ollama (developer profile)
-```
+React UI -> FastAPI gateway -> provider adapter -> private Compose inference network -> selected runtime.
 
-The OpenAI-compatible protocol is only an HTTP contract. It does not imply use of api.openai.com. The API container addresses the runtime by Compose service DNS and should not publish inference ports to the host in production.
+The `/v1` path is an OpenAI-compatible wire protocol only; the default URL points to a local Compose service, not OpenAI's cloud service.
 
-## Provider boundary
+## Current implementation
 
-- `ChatProvider` defines streaming and health-check behavior.
-- `OpenAICompatibleProvider` implements the chat-completions streaming contract for compatible local servers.
+- `ChatProvider` defines streaming generation and health checks.
 - `GenerationOptions` validates common sampling parameters.
-- `inference_backend` identifies the engine for observability/configuration; engine-specific capabilities must not be inferred from this label alone.
+- `OpenAICompatibleProvider` calls a self-hosted runtime's `/chat/completions` and `/models`.
+- `INFERENCE_BACKEND` identifies the selected engine for configuration/observability.
+- `GET /api/models/active` reports configured endpoint and model health.
+- Compose provides CPU llama.cpp, NVIDIA vLLM/SGLang, and developer Ollama profiles.
 
-Current implementation scope: text chat streaming, basic sampling, and runtime health probing. The registry does not yet implement dynamic model discovery, load/unload, resource scheduling, queue admission, cancellation propagation, fallback, or persistent profiles. These are explicit follow-up milestones, not implemented features.
+The adapter currently supports text streaming, basic sampling (temperature, top-p, max tokens, seed, stop) and health probing. It does not yet support dynamic load/unload, discovery, cancellation propagation, queue admission, model routing/fallback, per-model feature negotiation, VRAM telemetry or persistent model profiles.
 
-## Capability and model metadata
+## Model profiles and capability truth
 
-Treat capability data as model + runtime specific. Never assume every model has vision, tool calling, reasoning controls, embeddings, or reranking. Future registry records should track at least:
+A future persistent registry should store model ID, source URI, exact revision/digest, model architecture, model license and URL, gated access, quantization, tokenizer/chat template, context/output limits, modalities, tool-call format, reasoning parameter mapping, embeddings/reranking roles, runtime compatibility, resource estimates and operator verification state.
 
-- model ID, source URI, revision/digest, architecture and parameter count when supplied by upstream metadata;
-- model license and license URL, gated/access requirements, provenance;
-- runtime and supported runtime versions;
-- modalities, context and output limits, streaming and tool-call format;
-- reasoning control mapping, embeddings/reranker role;
-- quantization, weight format, tokenizer/chat template;
-- memory requirements and operator-verified compatibility.
+Profiles should be distinct: general assistant, deep reasoning, software engineering, vision, embeddings and reranking. A profile is a routing preset, not proof of capability. Capabilities must be evaluated per model + runtime + version, ideally with explicit conformance probes. Never send a generic reasoning-effort field to an engine without a model-specific mapping.
 
-The Model Profile concept should separate general assistant, deep reasoning, software engineering, vision, embeddings, and reranking roles. A profile is a routing/configuration record, not a guarantee of model ability.
+## Open-source research and license review
 
-## Open-source reference review
+Reviewed 2026-12-20. Re-check upstream licenses, versions and security posture before production pinning or redistribution.
 
-Review date: 2026-12-20. Upstream documentation and licenses must be rechecked before a production version pin or redistribution.
-
-| Project | Intended use in AI-Coder | License observed | Decision |
+| Project | Role considered | License observed | Decision |
 |---|---|---|---|
-| vLLM | High-throughput GPU serving | Apache-2.0 | Optional GPU profile; verify the exact GPU, driver, CUDA and model combination. |
-| SGLang | Alternative serving for agentic/high-throughput workloads | Apache-2.0 | Optional GPU profile; not enabled by default. |
+| vLLM | GPU high-throughput model server | Apache-2.0 | Optional GPU profile; verify exact driver/GPU/model combination. |
+| SGLang | Alternative GPU serving for agentic workloads | Apache-2.0 | Optional GPU profile; verify CUDA and model support. |
 | llama.cpp | Portable GGUF CPU/GPU inference | MIT | Default portable runtime profile. |
-| Ollama | Simple local development model manager | MIT | Optional developer profile, not the production gateway. |
-| OpenHands | Agent/workspace/event architecture reference | Check upstream before adopting individual components | Study architecture; do not import the full application into this subsystem. |
-| LibreChat | Multi-provider chat UX and integration reference | MIT observed | Study UX patterns; no code copied. |
-| Open WebUI | Local model management UX reference | Current license has branding restrictions for newer code; older versions have different licensing | Study behavior only; do not copy code. |
-| AnythingLLM | Local LLM and RAG product reference | MIT observed on reviewed repository | Study configuration and workspace concepts; no code copied. |
+| Ollama | Simple local development model manager | MIT | Optional developer profile. |
+| OpenHands | Agent/workspace/event architecture reference | Re-check upstream package-level licenses | Study patterns; no code imported. |
+| LibreChat | Multi-provider chat UX reference | MIT observed | Study UX; no code imported. |
+| Open WebUI | Local model management UX reference | Current license has branding restrictions for newer code; historical portions differ | Study only; do not copy source. |
+| AnythingLLM | Local LLM and RAG product reference | MIT observed | Study concepts; no code imported. |
 
-Upstream references:
+References:
 - https://docs.vllm.ai/en/latest/serving/openai_compatible_server/
 - https://docs.vllm.ai/en/latest/deployment/docker/
 - https://docs.sglang.ai/
@@ -70,16 +53,12 @@ Upstream references:
 - https://github.com/open-webui/open-webui
 - https://github.com/Mintplex-Labs/anything-llm
 
-## Security
+## Security boundaries
 
-- Keep runtime services on an internal Compose network; do not expose ports publicly.
-- Put authentication and TLS at the app/reverse-proxy boundary. A runtime API key alone may not secure all engine routes.
-- Do not mount the Docker socket into the model server or API.
-- Do not put Hub tokens in Compose command lines, logs, or committed env files. Use Docker secrets or a protected environment file if a gated model needs access.
-- Mount model weights as persistent, read-only volumes in serving containers where possible.
-- Pin container image tags/digests for production and review CVEs before upgrades.
-- Model downloads are an explicit operator action, not an automatic startup side effect.
+Runtime ports are not published to the host. The Compose inference network is internal; the API is the only service attached to both app and inference networks. Do not mount Docker socket, host home or arbitrary workspace paths into the inference container. Keep Hub tokens out of image build args, command arguments and logs; use secret injection for gated weights. Runtime API keys do not replace network isolation and application authorization.
 
-## Operational lifecycle
+Weights are not downloaded on API startup. llama.cpp mounts a host model directory read-only; GPU runtimes persist the Hugging Face cache volume. Pin exact image tags/digests for production.
 
-The current Compose profiles start one selected runtime at a time. Model process lifecycle (loading/unloading named models without restarting the container), GPU scheduling, telemetry and dynamic routing require a future control plane. Avoid running multiple engines against the same GPU concurrently unless memory is explicitly budgeted.
+## Operational notes
+
+Use one runtime profile per GPU unless resources are explicitly split. Dynamic loading, unloading, queues, cancellation and routing belong in a future model-control plane; they are not simulated by this gateway.

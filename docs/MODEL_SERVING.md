@@ -24,8 +24,8 @@ The `/v1` path is an OpenAI-compatible wire protocol only; the default URL point
 
 | Field | Meaning |
 |---|---|
-| `provider_available` | Provider adapter can be selected in the current process. |
-| `inference_service_available` | The configured local runtime answered the model-catalog request. |
+| `provider_available` | The configured local adapter is valid and selected in this process; this remains true when its runtime is offline. |
+| `inference_service_available` | The runtime responded to the HTTP probe. Network failure or timeout is false; HTTP errors (including 404/5xx) still prove the process is reachable, but do not prove that its catalog or generation endpoint works. |
 | `model_catalog_match` | Exact `LLM_MODEL` identifier appears in the runtime catalog. |
 | `model_load_state` | `loaded`, `not_loaded` or `unknown`, based on backend-specific evidence. |
 | `model_loaded` | The runtime provides sufficient evidence that the configured model is loaded. |

@@ -9,6 +9,9 @@ from __future__ import annotations
 import math
 import re
 from datetime import datetime, timezone
+from pathlib import PurePath
+import re
+import unicodedata
 from uuid import UUID
 
 from sqlalchemy import delete, or_, select
@@ -16,11 +19,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.knowledge.chunking import chunk_text
 from app.knowledge.models import KnowledgeChunk, KnowledgeSource, MemoryRecord
-from app.knowledge.types import EmbeddingAdapter, MemoryScope, ScopeRef
+from app.knowledge.types import (
+    EmbeddingAdapter, KnowledgeContext, MemoryScope, RetrievedChunk, ScopeRef,
+)
 
 MAX_SOURCE_BYTES = 25 * 1024 * 1024
 MAX_SOURCE_CHARS = 5_000_000
 MAX_PAGE_SIZE = 100
+MAX_RETRIEVAL_QUERY_TERMS = 24
+MAX_RETRIEVAL_CANDIDATES = 1000
+MAX_CONTEXT_CHUNKS = 12
+MAX_CONTEXT_CHARS = 16_000
 TOKEN_RE = re.compile(r"[\w]{2,}", re.UNICODE)
 
 
@@ -190,9 +199,18 @@ async def lexical_search(session: AsyncSession, *, scope: ScopeRef, query: str,
     _validate_pagination(limit=limit, offset=offset)
     if not isinstance(query, str) or not query.strip() or len(query) > 2_000:
         raise ValueError("query must contain 1 to 2,000 characters")
-    terms = list(dict.fromkeys(_tokens(query)))
+    terms = list(dict.fromkeys(_tokens(query)))[:MAX_RETRIEVAL_QUERY_TERMS]
     if not terms:
         return []
+    # Bound database work for local corpora. The final ranking remains exact over
+    # this deterministic candidate window; large-corpus retrieval needs an index.
+    predicates = [
+        KnowledgeChunk.content.ilike(
+            f"%{term.replace(chr(92), chr(92) * 2).replace('%', chr(92) + '%').replace('_', chr(92) + '_')}%",
+            escape="\\",
+        )
+        for term in terms
+    ]
     rows = await session.execute(select(KnowledgeChunk, KnowledgeSource).join(
         KnowledgeSource, KnowledgeSource.id == KnowledgeChunk.source_id
     ).where(
@@ -201,7 +219,11 @@ async def lexical_search(session: AsyncSession, *, scope: ScopeRef, query: str,
         KnowledgeSource.scope_type == scope.scope.value,
         KnowledgeSource.scope_id == scope.scope_id,
         KnowledgeSource.parser_status == "indexed",
-    ))
+        or_(*predicates),
+    ).order_by(
+        KnowledgeSource.created_at.desc(), KnowledgeSource.id.asc(),
+        KnowledgeChunk.chunk_index.asc(), KnowledgeChunk.id.asc(),
+    ).limit(MAX_RETRIEVAL_CANDIDATES))
     hits: list[dict] = []
     for chunk, source in rows.all():
         words = _tokens(chunk.content)
@@ -219,6 +241,95 @@ async def lexical_search(session: AsyncSession, *, scope: ScopeRef, query: str,
     hits.sort(key=lambda hit: (-hit["score"], str(hit["source_id"]),
                                hit["chunk_index"], str(hit["chunk_id"])))
     return hits[offset:offset + limit]
+
+
+def _safe_display_filename(value: str) -> str:
+    """Return display-only metadata; never expose storage paths or control chars."""
+    normalized = unicodedata.normalize("NFC", value.replace("\\", "/").split("/")[-1])
+    safe = "".join(char for char in normalized if char.isprintable() and unicodedata.category(char) != "Cc")
+    safe = safe.strip()[:128]
+    return safe or "source"
+
+
+def pack_retrieval_context(
+    hits: list[dict], *, query: str, max_chunks: int = 8,
+    max_chars: int = 8_000,
+) -> KnowledgeContext:
+    """Pack ranked hits deterministically under strict character/chunk budgets.
+
+    Content is returned as untrusted data with provenance, never promoted to
+    instructions. Duplicate chunk IDs and identical normalized content are skipped.
+    """
+    if not isinstance(query, str) or not query.strip() or len(query) > 2_000:
+        raise ValueError("query must contain 1 to 2,000 characters")
+    if not isinstance(max_chunks, int) or isinstance(max_chunks, bool) or not 1 <= max_chunks <= MAX_CONTEXT_CHUNKS:
+        raise ValueError(f"max_chunks must be between 1 and {MAX_CONTEXT_CHUNKS}")
+    if not isinstance(max_chars, int) or isinstance(max_chars, bool) or not 1 <= max_chars <= MAX_CONTEXT_CHARS:
+        raise ValueError(f"max_chars must be between 1 and {MAX_CONTEXT_CHARS}")
+
+    packed: list[RetrievedChunk] = []
+    seen_ids: set[str] = set()
+    seen_content: set[str] = set()
+    remaining = max_chars
+    truncated = False
+    for hit in hits:
+        if len(packed) >= max_chunks:
+            truncated = True
+            break
+        chunk_id = str(hit["chunk_id"])
+        if chunk_id in seen_ids:
+            continue
+        content = str(hit["content"])
+        normalized_content = " ".join(content.casefold().split())
+        if not normalized_content or normalized_content in seen_content:
+            continue
+        if remaining <= 0:
+            truncated = True
+            break
+        included = content[:remaining]
+        was_truncated = len(included) < len(content)
+        if not included:
+            truncated = True
+            break
+        packed.append(RetrievedChunk(
+            source_id=hit["source_id"],
+            chunk_id=hit["chunk_id"],
+            filename=_safe_display_filename(str(hit.get("filename") or "source")),
+            chunk_index=int(hit["chunk_index"]),
+            start_offset=int(hit["start_offset"]),
+            end_offset=int(hit["end_offset"]),
+            score=float(hit["score"]),
+            content=included,
+            content_truncated=was_truncated,
+        ))
+        seen_ids.add(chunk_id)
+        seen_content.add(normalized_content)
+        remaining -= len(included)
+        if was_truncated:
+            truncated = True
+            break
+    return KnowledgeContext(
+        query=query.strip(),
+        chunks=tuple(packed),
+        character_count=max_chars - remaining,
+        truncated=truncated,
+    )
+
+
+async def retrieve_context(
+    session: AsyncSession, *, scope: ScopeRef, query: str,
+    max_chunks: int = 8, max_chars: int = 8_000,
+) -> KnowledgeContext:
+    """A3-facing retrieval API; caller owns session/transaction and no commit occurs."""
+    if not isinstance(max_chunks, int) or isinstance(max_chunks, bool) or not 1 <= max_chunks <= MAX_CONTEXT_CHUNKS:
+        raise ValueError(f"max_chunks must be between 1 and {MAX_CONTEXT_CHUNKS}")
+    candidate_limit = min(MAX_RETRIEVAL_CANDIDATES, max(max_chunks * 8, max_chunks))
+    hits = await lexical_search(
+        session, scope=scope, query=query, limit=candidate_limit, offset=0,
+    )
+    return pack_retrieval_context(
+        hits, query=query, max_chunks=max_chunks, max_chars=max_chars,
+    )
 
 
 async def save_memory(session: AsyncSession, *, scope: ScopeRef, title: str,

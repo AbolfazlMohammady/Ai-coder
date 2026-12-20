@@ -19,7 +19,8 @@ function Invoke-Git {
 
 function Invoke-Compose {
     param([string[]]$Arguments)
-    & docker compose @script:composeFiles @Arguments
+    $allArguments = $script:composeFiles + $Arguments
+    & docker compose @allArguments
     if ($LASTEXITCODE -ne 0) {
         throw "Docker Compose failed (exit $LASTEXITCODE): docker compose $($script:composeFiles -join ' ') $($Arguments -join ' ')"
     }
@@ -46,7 +47,8 @@ function Test-HttpEndpoint {
 
 function Test-ComposeExec {
     param([string[]]$Command)
-    & docker compose @script:composeFiles exec -T @Command 2>$null | Out-Null
+    $allArguments = $script:composeFiles + @("exec", "-T") + $Command
+    & docker compose @allArguments 2>$null | Out-Null
     return ($LASTEXITCODE -eq 0)
 }
 
@@ -175,7 +177,7 @@ try {
     Write-Host "Prometheus: http://localhost:$prometheusPort"
     Write-Host "Grafana:    http://localhost:$grafanaPort"
     Write-Host "Grafana user: $(Get-DotEnvValue 'GRAFANA_ADMIN_USER' 'admin')"
-    Write-Host "Grafana password: stored in .env (GRAFANA_ADMIN_PASSWORD)"
+    Write-Host "Grafana password: $(Get-DotEnvValue 'GRAFANA_ADMIN_PASSWORD' 'local-dev-admin')"
     Write-Host "Inference: deterministic MOCK demo; no model is downloaded or started."
     Write-Host "PostgreSQL data and named volumes were preserved."
 }

@@ -31,8 +31,14 @@ async def db_factory(monkeypatch):
                 column.type = GenericUUID(as_uuid=True)
             elif isinstance(column.type, JSONB):
                 column.type = SQLiteJSON()
+    tables = [
+        KnowledgeSource.__table__, KnowledgeChunk.__table__, MemoryRecord.__table__,
+        BackgroundJob.__table__, OutboxMessage.__table__,
+    ]
     async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(lambda sync_connection: Base.metadata.create_all(
+            sync_connection, tables=tables,
+        ))
     factory = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(tasks, "SessionLocal", factory)
     yield factory

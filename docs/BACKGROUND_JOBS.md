@@ -22,6 +22,8 @@ Same task + key + canonical payload returns the existing job; a different payloa
 
 `GET /api/v1/jobs/{id}` returns PostgreSQL status, attempts, timestamps, bounded result JSON and sanitized errors. Redis result retention is not used.
 
+Knowledge ingestion is submitted through `POST /api/v1/knowledge/sources` with `scope_type`, `scope_id`, `filename`, `media_type`, extracted `text`, `sha256` and `size_bytes`. The route stages text in `knowledge_sources.pending_text` and submits a payload containing only `source_id`, `scope_type` and `scope_id`. The caller receives both source and job IDs. This route is local-only until authenticated scope authorization is implemented; it does not accept binary files or arbitrary filesystem paths.
+
 ## Celery policy
 
 - JSON task/result serializers, JSON-only accepted content, no pickle.
@@ -45,7 +47,7 @@ Set `BACKGROUND_DISPATCHER_ENABLED=true` for API only when workers profile is en
 
 ## Migration
 
-Run `python -m alembic -c backend/alembic.ini upgrade head` after backing up an existing DB. Revision `0002_background_jobs_outbox` creates only the two A3-owned tables; it does not alter AgentRun, conversation or Knowledge tables.
+Run `python -m alembic -c backend/alembic.ini upgrade head` after backing up an existing DB. Revision `0002_background_jobs_outbox` creates only the two A3-owned tables. Revision `0003_knowledge_ingestion_staging` adds the nullable transient `pending_text` column to Knowledge sources. Both revisions are additive; neither alters AgentRun or conversation data.
 
 ## Verification
 

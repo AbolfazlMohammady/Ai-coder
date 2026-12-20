@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator
 import hashlib
 
-from app.providers.base import GenerationOptions
+from app.providers.base import GenerationOptions, ProviderHealth
 
 
 class DeterministicMockProvider:
@@ -10,7 +10,20 @@ class DeterministicMockProvider:
     label = "DEMO MOCK — NOT AN AI MODEL"
 
     async def health(self) -> bool:
+        # The demo provider itself is available, but it is not an inference service.
         return True
+
+    async def health_status(self) -> ProviderHealth:
+        return ProviderHealth(
+            mode="mock",
+            backend="mock",
+            provider_available=True,
+            inference_service_available=False,
+            model_loaded=False,
+            demo=True,
+            error_code="demo_mode",
+            message="Demo mode is active; no AI inference service or model is running.",
+        )
 
     async def stream(
         self, messages: list[dict[str, str]], options: GenerationOptions | None = None

@@ -1,7 +1,7 @@
 # Agent 02 — Self-Hosted Model Infrastructure
 
 **Role:** Local model serving, registry, profiles and hardware-aware inference  
-**Current cycle:** CYCLE-02 — Final integration and acceptance  
+**Current cycle:** CYCLE-03 — Model health, identity and failure visibility  
 **Status:** IMPLEMENTED_UNVERIFIED
 
 ## CYCLE-02 delivery
@@ -13,40 +13,52 @@
 - Added deterministic configuration/provider-selection and public-endpoint rejection tests under root `tests/model/`.
 - Existing provider transport tests and operator manifest are retained; no GGUF candidate is approved.
 
+## CYCLE-03 delivery
+
+- Added a typed, sanitized provider health contract that separately reports provider availability, inference service availability, configured model, actual model identity and loaded state.
+- Local health probes the runtime model catalog and only marks the configured model loaded when its exact configured identifier is present. A reachable server with an absent/mismatched model is not ready.
+- Mock mode remains explicitly available as a deterministic demo but reports `inference_service_available=false`, `model_loaded=false`, `ready=false` and `demo=true`; it cannot masquerade as an AI model.
+- Expanded `/api/models/active` and `/api/models/ready` with the normalized status contract. Removed the internal inference base URL from the public model status response.
+- Added normalized bounded error codes for unavailable, timeout, authentication, endpoint, upstream, rate-limit, protocol and configured-model-not-loaded states. Provider exceptions expose a stable `as_dict()` shape.
+- Added inference Prometheus counters and histograms for request outcomes, end-to-end duration and time-to-first-token. Labels are limited to mode, backend, finite outcome and finite error code.
+- Added health/failure tests using `httpx.MockTransport`; tests do not require a live model, hosted provider or model download.
+
 ## Verification record
 
 - Status: IMPLEMENTED_UNVERIFIED.
-- Source inspected on GitHub `main`; no local checkout or executable Python/PowerShell/Docker environment was attached.
-- Commands not executed: `$env:PYTHONPATH='backend'; python -m pytest tests/model -q`; `ruff check backend/app`; `docker compose config`; Docker Desktop startup; real GGUF load.
+- Source inspected and changes committed through GitHub source APIs. No local checkout or executable Python/PowerShell/Docker environment was attached.
+- Commands not executed: `$env:PYTHONPATH='backend'; python -m pytest tests/model -q`; `ruff check backend/app tests/model`; Docker Compose startup; real local model load.
 - Exit codes: NOT RUN. No test/build is marked TESTED_PASS.
 - No local hardware was inspected. No model candidate is recommended or marked compatible.
 
-## Files changed by this final A2 integration commit
+## Files changed in CYCLE-03
 
-- `backend/app/config.py`
-- `tests/model/test_mode_config.py`
+- `backend/app/providers/base.py`
+- `backend/app/providers/mock.py`
+- `backend/app/providers/openai_compatible.py`
+- `backend/app/providers/metrics.py`
+- `backend/app/routers/models.py`
+- `tests/model/test_health_status.py`
 - `tests/model/README.md`
 - `AGENTS/AGENT-02.md`
 
-Earlier A2 commits also introduced `backend/app/providers/mock.py`, updated `backend/app/providers/registry.py`, `backend/app/routers/models.py`, and updated `.env.example`.
+## Remaining limitations
 
-## Cross-agent dependencies and blockers
-
-- A6 owns Compose and test harness. The current Compose API service sets the local `LLM_BASE_URL` but does not override `INFERENCE_MODE` or `INFERENCE_BACKEND`; the supplied `.env.example` therefore selects mock by default. But the canonical `tests/run-tests.ps1` is still absent from the source tree and A6's task ledger remains IN_PROGRESS. CPU profile model-file preflight and Compose readiness remain A6 work.
-- `/health/ready` is DB readiness only. A2 model readiness is available separately at `/api/models/ready`.
-- A3 owns chat route/lifecycle. The legacy conversation route still converts provider failures to a generic SSE error and full client-disconnect cancellation is not verified; adapter cancellation tests do not prove route-level cancellation.
-- Existing legacy `backend/tests/` files were not moved because A5/A6 ownership and import migration require coordination.
-- No verified GGUF license, immutable revision, SHA-256 or compatibility record exists. Do not select or download a model without owner hardware and provenance evidence.
+- The status probe relies on the OpenAI-compatible `GET /models` catalog. A runtime that does not implement this endpoint needs an explicit adapter; it is not guessed or treated as ready.
+- The legacy conversation SSE route still emits its generic error envelope; its route/lifecycle integration is outside this agent's owned files. Provider exceptions now carry stable error codes for the route integration.
+- The real local model load and host resource measurement remain unverified. No model is downloaded or selected without owner hardware and provenance information.
+- Docker Desktop default startup and the complete CYCLE-03 acceptance suite remain unverified by this agent.
 
 ## Acceptance
 
 - [x] Deterministic demo mock and real local mode explicitly separated.
-- [x] Mock visibly labelled as not an AI model.
+- [x] Mock visibly labelled as not an AI model and never reported as a loaded model.
 - [x] Public hosted inference endpoints rejected by settings validation.
-- [x] Local provider deadlines, bounded concurrency and typed streaming errors exist.
-- [x] New model tests live under root `tests/`.
-- [x] Model manifest template exists and contains verification fields.
-- [ ] Docker Desktop default startup verified without weights or paid credentials.
-- [ ] A6 Compose validation and fail-fast GGUF checks verified.
+- [x] Local provider deadlines, bounded concurrency and typed streaming errors retained.
+- [x] Model status distinguishes service reachability from configured model loaded state and actual model identity.
+- [x] Status responses use sanitized normalized error codes and do not expose the inference URL.
+- [x] Inference request, duration and time-to-first-token metrics added with bounded labels.
+- [x] New health/failure tests live under root `tests/`.
 - [ ] All model/provider tests and Ruff executed successfully.
+- [ ] Docker Desktop default startup verified without weights or paid credentials.
 - [ ] Real local GGUF load and host resource measurement recorded.

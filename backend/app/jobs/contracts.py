@@ -37,6 +37,7 @@ class JobOut(BaseModel):
     deadline_at: datetime | None
     started_at: datetime | None
     completed_at: datetime | None
+    result: dict[str, Any] | None
     error_code: str | None
     error_message: str | None
     created_at: datetime

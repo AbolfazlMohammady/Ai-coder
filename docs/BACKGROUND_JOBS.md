@@ -20,7 +20,7 @@
 ```
 Same task + key + canonical payload returns the existing job; a different payload returns 409. Unknown tasks, non-JSON values, NaN/Infinity and payloads over 16 KiB are rejected. The endpoint persists a queued job and outbox row; it does not claim Redis accepted it.
 
-`GET /api/v1/jobs/{id}` returns PostgreSQL status, attempts, timestamps and sanitized errors. Redis result retention is not used.
+`GET /api/v1/jobs/{id}` returns PostgreSQL status, attempts, timestamps, bounded result JSON and sanitized errors. Redis result retention is not used.
 
 ## Celery policy
 

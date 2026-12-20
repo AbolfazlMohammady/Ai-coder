@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     llm_max_concurrency: int = Field(default=2, ge=1, le=64)
     llm_max_tokens: int = Field(default=1024, ge=1, le=131072)
     llm_temperature: float = Field(default=0.7, ge=0, le=2)
+    agent_worker_enabled: bool = True
+    agent_worker_poll_seconds: float = Field(default=0.5, gt=0, le=60)
+    agent_worker_lease_seconds: int = Field(default=30, ge=10, le=600)
 
     @field_validator("llm_base_url")
     @classmethod

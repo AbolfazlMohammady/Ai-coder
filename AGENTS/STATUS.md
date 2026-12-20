@@ -12,7 +12,7 @@
 |---|---|---|---|
 | A1 CTO | Source traceability, architecture alignment, cross-agent contracts, roadmap | IMPLEMENTED_UNVERIFIED | Docs updated; no local commands/tests available |
 | A2 Model | Lightweight local inference, mock/local split, bounded provider behavior | IMPLEMENTED_UNVERIFIED | Provider tests/config/demo mock source added; Compose mode wiring, CPU/GGUF and runtime test remain A6/owner dependencies |
-| A3 Backend | Alembic + durable AgentRun/event/replay/cancel slice | IN_PROGRESS | Current reviewed code still uses startup create_all and request-bound SSE; A4 integration depends on published API/event schema |
+| A3 Backend | Alembic + durable AgentRun/event/replay/cancel slice | IMPLEMENTED_UNVERIFIED | Source slice committed; Postgres/Docker/API tests still need execution; A4 UI integration remains coordinated follow-up |
 | A4 Frontend | UI/UX and Figma delivery | IMPLEMENTED_UNVERIFIED | Owner says A4 CYCLE-02 complete; preserve all frontend/Figma work; build/browser evidence unavailable in this review |
 | A5 Memory | Safe text ingestion, scope-aware CRUD and lexical retrieval | IN_PROGRESS | Models/helpers exist; no auth ACL or persisted embeddings/vector migration |
 | A6 DevOps/QA | Windows PowerShell runner, lightweight Compose profiles, test/security evidence | IN_PROGRESS | Compose must wire mock/local config; Docker Desktop verification remains outstanding |
@@ -23,12 +23,18 @@
 2. A2 has added bounded provider concurrency/deadlines, typed local-provider errors, strict SSE parsing, deterministic mock/local selection and explicit demo labelling. These are source changes, not executed evidence.
 3. Compose default graph contains db/api/web. llama.cpp is under cpu profile; model filename is a placeholder. A2 reports Compose mode wiring remains pending A6. vLLM/SGLang/Ollama are optional alternatives.
 4. /health/ready in backend/app/main.py checks PostgreSQL only. It does not prove inference is reachable.
-5. backend/app/main.py still calls Base.metadata.create_all; no Alembic migration tree is present in reviewed tree.
-6. Conversation and Message have no owner/workspace keys or auth boundary. Chat streaming is request-bound; no persisted durable run or event replay/cancel code was found.
+5. API startup no longer creates tables implicitly; Alembic config and an additive create-missing-tables migration now exist. Upgrade behavior is not yet verified against Docker Desktop PostgreSQL.
+6. Conversation and Message still have no owner/workspace keys or auth boundary. Existing chat remains request-bound. A separate local durable AgentRun/event/replay/cancel path is now present, but its runtime behavior is unverified.
 7. Provider interface emits text strings only. Tool calls, vision parts, embeddings, standardized cancellation and capability negotiation are not present in the inspected adapter contract.
 8. Knowledge source/chunk models and lexical retrieval helper exist; vector values are not persisted and scope IDs do not authorize a user.
 9. Existing tests under backend/tests/ are legacy placement. D-004/D-016 require all maintained tests, fixtures, overrides and test instructions under root tests/. A1 did not move another owner's files.
 10. No tests/build/model/Docker/browser checks were run by this GitHub-only review.
+
+## Agent 03 CYCLE-02 source delivery
+
+A3 added persisted AgentRun, ordered RunEvent and RunCheckpoint models; an idempotent create-run API; a leased DB-polled worker; validated read-only math.add tool; status/event replay/cancel endpoints; and an Alembic migration. Existing chat/SSE and A4 frontend were left unchanged. This first slice is local single-user only because authentication/workspace ACLs do not yet exist. Dockerfile now includes Alembic config and migrations. Source status is IMPLEMENTED_UNVERIFIED: no local shell, pytest, Ruff, Alembic/PostgreSQL or Docker command was executable from this GitHub-only environment.
+
+Changed A3 paths: backend/app/agent_models.py, agent_runtime.py, agent_tools.py, agent_worker.py, schemas_runs.py, routers/runs.py, backend/app/main.py, backend/app/config.py, backend/requirements.txt, backend/Dockerfile, backend/alembic.ini, backend/migrations/**, tests/conftest.py, tests/backend/**, tests/migrations/**, docs/AGENT_RUNTIME.md, AGENTS/AGENT-03.md and AGENTS/STATUS.md.
 
 ## CYCLE-02 shared acceptance gates
 

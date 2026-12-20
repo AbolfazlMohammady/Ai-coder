@@ -1,33 +1,71 @@
 # Agent 03 — Backend / Agent Runtime
 
 **Role:** FastAPI domain modules, durable task execution, model gateway and tool orchestration  
-**Previous milestone:** Runtime/tool/MCP/skills/memory architecture docs delivered; no durable runtime code verified.  
+**Previous milestone:** Runtime/tool/MCP/skills/memory architecture docs delivered.  
 **Current cycle:** CYCLE-02 — Persistence + Durable Agent Vertical Slice  
-**Status:** IN_PROGRESS
+**Status:** IMPLEMENTED_UNVERIFIED
 
-## Findings
-- `backend/app/main.py` invokes `Base.metadata.create_all` on startup.
-- No Alembic migration tree was found.
-- No User/Workspace/AgentRun/RunEvent/Checkpoint/Approval model was found in inspected app models.
-- Conversation endpoints have no auth or owner scope.
-- Chat endpoint is a request-bound SSE generator, not a resumable background run.
-- Text provider protocol has no typed tool call or cancellation contract.
+## Implemented source scope
 
-## CYCLE-02 tasks
-1. Add Alembic and replace startup schema creation with explicit migration commands. Preserve existing local data; create a safe baseline migration and document upgrade from current schema.
-2. Define persisted AgentRun, RunEvent and checkpoint models with stable IDs, states, monotonic event sequence, idempotency key and timestamps.
-3. Implement a minimal worker abstraction. For local low-resource mode use a single-process/single-worker option or a lightweight Redis-backed worker only if necessary; justify the choice. Document why it survives API/browser disconnect.
-4. Build one end-to-end vertical slice: create run → persist queued/planning/running events → invoke one deterministic read-only mock tool → persist result → verifying/completed → event replay API.
-5. Add cancellation endpoint and cooperative cancellation checks. Persist status before sending final response.
-6. Keep current conversation chat working. Do not fake a tool call by printing a fabricated activity event.
-7. Put backend tests/fixtures under `tests/backend/` and migration tests under `tests/migrations/`.
+1. Added `AgentRun`, `RunEvent` and `RunCheckpoint` SQLAlchemy models with UUID identifiers, timestamps, state version, idempotency key, lease fields, cancellation timestamp and unique per-run sequence constraints.
+2. Added Alembic configuration, async environment and additive baseline migration. `create_all(checkfirst=True)` creates missing metadata tables; downgrade drops only the three runtime tables and deliberately retains conversations/knowledge.
+3. Removed schema creation from API startup. Migration is explicit and must run before serving API traffic.
+4. Added a DB-polled, API-lifespan worker. It claims queued or lease-expired work, persists lifecycle events, and can recover a run after process restart once the prior lease expires. HTTP/browser disconnect does not cancel the worker task.
+5. Added a fixed typed registry with one deterministic read-only `math.add` tool. Unknown tools, extra keys and invalid values are rejected before invocation. No shell, filesystem, Docker socket, arbitrary Python or hosted LLM is available on this path.
+6. Added `POST /api/v1/runs`, `GET /api/v1/runs/{id}`, ordered cursor replay at `GET /api/v1/runs/{id}/events?after=0&limit=100`, and cooperative `POST /api/v1/runs/{id}/cancel`.
+7. Added unit and SQLite persistence tests under root `tests/`. Added Alembic resources to backend image.
+8. Preserved A2 inference validation/settings, existing conversation/SSE behavior, A4 frontend/Figma work, A5 knowledge models and A6 Compose ownership.
 
-## Acceptance criteria
-- Alembic upgrade works from empty DB and documented existing schema.
-- AgentRun and RunEvent persist across API process restart.
-- Event replay returns ordered sequence without duplicates.
-- Browser disconnect does not cancel underlying run.
-- Cancellation is persisted and observed.
-- No arbitrary host shell/filesystem or Docker socket access.
+## Files created
 
-Main only, no branches/worktrees/PRs/force push/destructive reset. Preserve owner changes. Commit only if authorized. Update this ledger and shared STATUS.
+- `backend/app/agent_models.py`
+- `backend/app/agent_runtime.py`
+- `backend/app/agent_tools.py`
+- `backend/app/agent_worker.py`
+- `backend/app/schemas_runs.py`
+- `backend/app/routers/runs.py`
+- `backend/alembic.ini`
+- `backend/migrations/env.py`
+- `backend/migrations/script.py.mako`
+- `backend/migrations/versions/0001_durable_agent_runs.py`
+- `tests/conftest.py`
+- `tests/backend/test_agent_tools.py`
+- `tests/migrations/test_agent_run_persistence.py`
+- `tests/migrations/README.md`
+
+## Files modified
+
+- `backend/app/main.py`
+- `backend/app/config.py` (added worker settings to the latest A2 version; preserved mock/local validation and URL restrictions)
+- `backend/requirements.txt` (Alembic)
+- `backend/Dockerfile` (copy migration resources)
+- `docs/AGENT_RUNTIME.md`
+- `AGENTS/AGENT-03.md`
+- `AGENTS/STATUS.md`
+
+No files deleted. No frontend or Compose files changed.
+
+## Verification and exact status
+
+- GitHub branch/tree/source reads: completed.
+- Local `git status` / local `git diff`: unavailable; local working tree is UNKNOWN.
+- `python -m pytest -c backend/pyproject.toml tests/backend tests/migrations`: NOT RUN; no checkout/runtime was available.
+- `ruff check backend/app tests/backend tests/migrations`: NOT RUN.
+- `python -m alembic -c backend/alembic.ini upgrade head`: NOT RUN; PostgreSQL connection unavailable.
+- `docker compose config` / build / smoke tests: NOT RUN.
+- Source and tests are **IMPLEMENTED_UNVERIFIED**, not TESTED_PASS.
+
+## Remaining work and integration dependencies
+
+- Run tests and migrations against Docker Desktop PostgreSQL; validate clean and existing databases.
+- Add Postgres tests for row-lock concurrency, event sequence contention, lease recovery after real process termination and cancellation races.
+- Add authentication and workspace/tenant authorization before exposing run APIs beyond a trusted local instance.
+- The worker currently runs one poller per API process; horizontal execution is lease-coordinated but not yet production-hardened. There is no heartbeat; current deterministic tool timeout (5s) is below default lease (30s).
+- SSE tail/fanout, approval, pause/resume, deadlines, retention and tool invocation audit tables remain future scope.
+- A4 frontend is not yet wired to these run APIs. Coordinate typed API integration with A4.
+- Agent 06 should review Dockerfile/Alembic invocation and add migration execution to the PowerShell/Docker test harness; Compose was not changed by A3.
+- Agent 01 should reconcile runtime docs/traceability against the actual code and unverified tests.
+- No changes were made to A2 provider implementation or A5 knowledge schema.
+
+**Implementation commit SHA:** to be filled after the implementation commit is created.
+**Final status commit SHA:** to be filled after the status-only update is pushed.

@@ -80,10 +80,10 @@ No files deleted. No Agent 04 frontend/Figma, A2 inference, A3 runtime/migration
 ## Delivered
 
 - Added `POST /api/v1/knowledge/sources` for local-development submission of extracted text or base64-encoded original file bytes. It creates a scoped Knowledge source and a durable `knowledge.ingest` job in the caller's PostgreSQL transaction.
-- Added `backend/app/knowledge/jobs.py`: stages bounded extracted text in PostgreSQL, submits only stable source/scope identifiers to the generic jobs API, derives a stable idempotency key from scope + SHA-256, handles concurrent source creation with a savepoint, and re-arms terminal failed/expired jobs on an explicit resubmission.
+- Added `backend/app/knowledge/jobs.py`: stages bounded extracted text or file bytes in PostgreSQL, submits only stable source/scope identifiers to the generic jobs API, derives a stable idempotency key from scope + SHA-256, handles concurrent source creation with a savepoint, and re-arms terminal failed/expired jobs on an explicit resubmission.
 - Added `backend/app/knowledge/tasks.py`: registers the A5-owned async handler with `register_handler("knowledge.ingest", ...)`. The handler does not import or configure Celery/Redis. It reloads source data using the exact scope, chunks outside DB transactions, then rechecks and persists under a row lock.
 - Added nullable `KnowledgeSource.pending_text` and `pending_content` staging fields and additive migration `0003_knowledge_ingestion_staging`. The worker runs the existing bounded `extract_file` pipeline for file submissions. Staged text/bytes are cleared after indexed/empty completion or permanent parser failure.
-- Persisted parser lifecycle: `processing`, `indexed`, `empty`, and sanitized `failed`. Retryable infrastructure failures preserve staged text for at-least-once delivery.
+- Persisted parser lifecycle: `processing`, `indexed`, `empty`, and sanitized `failed`. Retryable infrastructure failures preserve staged input for at-least-once delivery.
 - Duplicate deliveries are safe: terminal source states return without recreating chunks. Chunk persistence is one transaction; existing derived chunks are replaced atomically.
 - Deletion is serialized with worker finalization. A worker rechecks source existence/status/digest under a row lock before writing chunks, so a deletion or source replacement cannot be undone by stale work.
 - Scope mismatches cannot read or mutate a source. ScopeRef remains a data filter, not an authorization grant.
@@ -158,6 +158,7 @@ No Celery app, Redis configuration, task dispatcher, generic job status API, Age
 - `14f2c2cf937e92dc77a34c8b99462f95a1fdd7be` — base64 file ingestion API
 - `2bf022f04aaeb6b80969b8e8c0ed78d2a7d2e873` — extraction success/failure tests
 - `cd3e71c337b7d62394fdf2b49606eb7cdf748410` — retryable failure preservation test
+- `5f5323ec3d6d9868d3e226599b586ff5bab6bfe3` — clean-database Knowledge schema bootstrap
 - `2e91c2de36c36ca9048ce7a17da6e41bc3878768` — memory/RAG docs
 - `0bd56143ddb2c28beb6eef69ff11b815f8ec3399` — file pipeline docs
 - `fd5e00d572e56beb19edd2adf7b619beeb55170c` — background jobs docs

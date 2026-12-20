@@ -148,3 +148,35 @@ Public deployment is blocked until:
 - Sandbox isolation and escape-resistance tests pass in the selected runtime.
 - Backups and restore are exercised.
 - Reverse proxy TLS and internal service exposure are verified.
+## 12. CYCLE-03 Redis, Celery and monitoring controls
+## 12. CYCLE-03 Redis, Celery and monitoring controls
+
+These controls are mandatory for the optional workers and observability profiles. A Compose profile is not itself a security boundary.
+
+### Redis and broker
+
+- Redis is internal-only on a private Compose network and has no published host port by default.
+- Configure a dedicated non-default credential/secret for the broker where supported; never place it in source, dashboards, logs or task payloads. Keep Redis protected from untrusted network peers.
+- Redis is a transport/coordination layer, not canonical product persistence. PostgreSQL owns durable job state and outbox records.
+- Do not expose Redis commands through the public API or accept arbitrary broker URLs from user input.
+- Restrict worker connectivity to required DB, broker and explicitly configured internal dependencies. No Docker socket, privileged mode or host filesystem mounts.
+
+### Celery task safety
+
+- Use JSON-only serialization and accepted content types; never enable pickle or deserialize arbitrary Python objects.
+- Register a fixed allowlist of task names. Do not expose arbitrary task-name invocation or arbitrary code execution through an API.
+- Task payloads contain bounded identifiers and metadata only, never raw file bytes, prompts, secrets or unrestricted content.
+- Reload authoritative records in the worker and re-check scope/ownership at execution time. Current ScopeRef is a data filter, not authenticated tenant authorization; do not claim cross-tenant security until A3 implements principal/membership checks.
+- Enforce explicit task deadlines, payload/result size limits, concurrency limits and bounded retries. Retry only classified transient failures; parser/validation errors are terminal.
+- Idempotency must be based on durable job identity and source digest. At-least-once delivery means duplicate execution is expected and must be safe.
+- Use short DB transactions and avoid logging source text, file names where sensitive, prompts, credentials, raw parser exceptions or task payload bodies.
+- Persist sanitized failure codes and bounded diagnostics in PostgreSQL. Do not rely on Redis result backend as the only audit/status record.
+
+### Monitoring and operator interfaces
+
+- Prometheus, Grafana and exporters stay on internal networks. Grafana and Flower bind to 127.0.0.1 only by default; do not publish them to 0.0.0.0 or a public reverse proxy.
+- Use authentication for operator UIs where they are reachable beyond a single trusted local desktop. Never put admin passwords in provisioning files or Git.
+- Do not mount Docker socket to obtain container metrics. If container-level monitoring needs elevated host access, document it as a separate optional trade-off and do not enable it in the default profile.
+- Metrics labels must be low-cardinality and must not contain user/workspace/run/job IDs, filenames, prompts, source content, tokens or arbitrary exception messages.
+- Scrape targets and dashboards must show real measurements. Do not create fake metric series to make dashboards appear populated.
+- Health endpoints must return sanitized states, not environment values, credential-bearing URLs, raw exceptions or filesystem/model paths.

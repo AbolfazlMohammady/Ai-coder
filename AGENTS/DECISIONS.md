@@ -48,3 +48,16 @@ D-004 applies to maintained tests, fixtures, compose overrides and test document
 ## D-017 — Readiness is dependency-scoped (A2 + A6)
 
 /health/ready currently proves DB reachability only, not model-server health or generative capability. Keep process liveness, DB readiness and inference health distinct. Chat must surface clear local-runtime unavailable errors and never silently use remote fallback. A2 owns provider health; A6 owns Compose health dependencies and smoke validation.
+
+
+## D-018 — CYCLE-03 optional Celery workloads and observability (A1)
+
+- Keep the default Compose graph limited to PostgreSQL, API and web. Redis, Celery worker, Flower, Prometheus, Grafana and exporters are opt-in profiles.
+- Keep AgentRun on its existing PostgreSQL polling/lease worker. Celery must not own AgentRun enqueue, execution, retry, acknowledgement, status or event history.
+- Use Celery first for Knowledge ingestion. PostgreSQL owns durable job/source/chunk status; Redis is a broker only. A3 owns task infrastructure and transactional outbox; A5 owns Knowledge task/domain processing; A6 owns Compose, metrics exporters, dashboards and Windows QA.
+- Use a PostgreSQL transactional outbox to bridge job commit and broker publication. Treat delivery as at-least-once and require idempotent handlers keyed by durable job ID and content/scope digest.
+- Use JSON-only task serialization; bounded payloads, deadlines, retry classes/counts, backoff/jitter and short database transactions are explicit requirements. Celery Beat is deferred until a real scheduled job exists.
+- Keep process liveness, mandatory DB readiness, inference readiness and optional worker/queue availability as separate signals. Missing optional workers must not make default API readiness fail.
+- Metrics and dashboards use actual measurements and low-cardinality labels only. No user/job identifiers, prompt/file contents, arbitrary exception labels or fabricated values.
+- Keep Redis/exporters/Prometheus/workers private; Flower/Grafana bind to 127.0.0.1 by default; never mount Docker socket; pin production service images.
+- Detailed contract and acceptance evidence: docs/ADR/ADR-018-celery-observability.md.

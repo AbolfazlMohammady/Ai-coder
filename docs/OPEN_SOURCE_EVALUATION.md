@@ -1,104 +1,70 @@
-# Open-Source Evaluation
+# Open-Source Evaluation for AI-Coder
 
-**Research date:** 2026-12-20  
-**Purpose:** Select patterns and libraries for AI-Coder; not a wholesale application fork. Verify exact dependency release and license text at adoption time.
+**Review date:** 2026-12-20  
+**Scope:** Architecture patterns and candidate dependencies. Not a legal opinion or complete dependency audit. Re-check exact tags, transitive packages and model terms before adoption.
 
 ## Evaluation principles
 
-- Prefer upstream source, official documentation and repository license files.
-- Reuse small, mature components behind AI-Coder-owned interfaces.
-- Avoid coupling product data models to a third-party application schema.
-- Review transitive dependencies, optional enterprise directories, telemetry defaults and model licenses.
-- Pin exact releases/commits before implementation; this is a current research snapshot, not an evergreen legal opinion.
+- Prefer upstream source, official documentation, release history and root license.
+- Review model-weight terms separately from inference-engine licenses.
+- Study architecture without importing entire applications.
+- Pin a release only after compatibility, security and recovery tests.
 
-## Application and agent platforms
+## Product and agent references
 
-| Project | Verified direction / useful patterns | License note observed | AI-Coder decision |
+| Project | What to study | Integration decision | License note |
 |---|---|---|---|
-| [OpenHands](https://github.com/All-Hands-AI/OpenHands) | Agent Server/SDK boundary; agent events, tools, workspaces, browser and terminal integrations; current architecture separates Canvas, SDK/Agent Server, client and automation. | The examined public license result identifies MIT; check repository's current canonical LICENSE before copying code. | **High-priority architecture reference.** Reuse SDK concepts or integrate Agent Server only after API/security compatibility review. Do not couple domain models to Canvas. |
-| [LibreChat](https://github.com/LibreChat-AI/LibreChat) | Conversations, project instructions/files, resumable background responses, MCP, agent tools, Skills packages, isolated code-interpreter integration. | MIT license file found. | **High-priority product/UX and integration reference.** Study event lifecycle, approval UX, skills manifest and MCP UX; do not transplant app wholesale. |
-| [Open WebUI](https://github.com/open-webui/open-webui) | Tools/functions, pipelines, external MCP/OpenAPI servers, knowledge and memory UX. Separates in-process functions from external tool servers. | v0.6.6+ uses Open WebUI License with branding restrictions; earlier contributions have MIT/BSD-3 terms depending on commit. | **Study patterns only by default.** Do not use current code as a white-label base unless the exact relevant files and branding obligations are acceptable. |
-| [AnythingLLM](https://github.com/Mintplex-Labs/anything-llm) | Local-first workspace/RAG, connectors, agent and document ingestion concepts; useful end-to-end comparison for self-hosting. | Repository reports MIT. | **Reference for workspace/RAG workflows and onboarding.** Evaluate components individually; avoid adopting its app-specific architecture. |
-
-### OpenHands
-
-The current repository architecture describes a React/TypeScript Agent Canvas talking to an Agent Server implemented in the software-agent SDK. It explicitly assigns execution and sandbox responsibilities outside the Canvas. This supports AI-Coder's separation between browser/control plane and execution plane. Inspect:
-- https://github.com/All-Hands-AI/OpenHands
-- https://github.com/All-Hands-AI/software-agent-sdk
-- https://github.com/All-Hands-AI/agent-server
-
-Take: event-oriented agent server API, workspace boundary, event stream, SDK separation. Risk: integration footprint and evolving APIs; pin release and threat-model runtime.
-
-### LibreChat
-
-The current README describes background responses that can be saved/reviewed/cancelled/recovered, SDK-backed agents, MCP Apps/deferred Tool Search, resumable subagents, and Skills packages. Its docs expose MCP server attachment and SKILL.md authoring. Take: strong reference for user-facing approvals, tools palette, project context, resumable task UX. Keep our DB/run contract under AI-Coder ownership.
-
-Official references:
-- https://github.com/LibreChat-AI/LibreChat
-- https://www.librechat.ai/docs/features/mcp
-- https://www.librechat.ai/docs/features/skills
-
-### Open WebUI
-
-Its tools docs distinguish Python tools/functions executed inside Open WebUI from MCP/OpenAPI servers that run externally; this is a useful security boundary. Its current license documentation states branding conditions for v0.6.6+ and that the codebase is not OSI-approved under the newer license. Take the architectural distinction, not the current white-label code.
-
-References:
-- https://github.com/open-webui/open-webui
-- https://docs.openwebui.com/features/tools/
-- https://docs.openwebui.com/license/
-
-### AnythingLLM
-
-Use as a reference for local-first UX, workspace document processing, vector database integration and user onboarding. Its repository is MIT-licensed, but individual bundled dependencies/models have separate terms. Take: document-centric workspace UX and ingestion workflows.
-
-References:
-- https://github.com/Mintplex-Labs/anything-llm
-- https://github.com/Mintplex-Labs/anything-llm/blob/master/LICENSE
+| [OpenHands](https://github.com/OpenHands/OpenHands) and [Software Agent SDK](https://github.com/OpenHands/software-agent-sdk) | Agent Server, event/conversation model, workspace abstraction, tools and ephemeral workspaces. | Primary coding-agent architecture reference; do not copy the full product or trust local-machine mode for hostile workloads. | Verify each repository/tag license and separately licensed components before reuse. |
+| [LibreChat](https://github.com/LibreChat-AI/LibreChat) | Multi-provider chat UX, MCP, agents, file/multimodal patterns and access controls. | UX/feature reference; preserve our simpler React/FastAPI architecture. | MIT reported by upstream project; confirm exact current repository and packages. |
+| [Open WebUI](https://github.com/open-webui/open-webui) | Local model management, tool connections and self-host deployment. | Behavior reference only if rebranding matters. | v0.6.6+ has a branding protection clause and is not OSI-approved per upstream explainer; do not copy/rebrand without legal review. Earlier code through v0.6.5 was BSD-3-Clause per upstream. |
+| [AnythingLLM](https://github.com/Mintplex-Labs/anything-llm) | Workspaces, RAG ingestion, provider/local configuration and agent extensions. | RAG/local-first reference; borrow patterns, not whole application. | Main repository reports MIT; audit optional subprojects separately. |
+| [Aider](https://github.com/Aider-AI/aider) | Repository map, diff-first editing, context selection and test loops. | Adopt concepts behind internal adapters; inspect exact license before copying code. | Not approved for code reuse in this phase. |
 
 ## Inference engines
 
-| Engine | Strengths and fit | Constraints / risks | Decision |
+| Project | Role | Decision | License note |
 |---|---|---|---|
-| [vLLM](https://github.com/vllm-project/vllm) | High-throughput GPU serving, continuous batching, OpenAI-compatible endpoints, tool-calling interfaces, deployment images. | Primarily Linux; GPU/runtime compatibility and supported architecture vary by release/model; endpoint API key does not secure every endpoint—put behind authenticated internal network/reverse proxy. | **Primary production GPU candidate** for validated models. |
-| [SGLang](https://github.com/sgl-project/sglang) | High-performance serving, structured generation and efficient agent/model serving; OpenAI-compatible interface for many use cases. | Feature/model compatibility varies; benchmark versus vLLM with target workload and exact build. | **Alternative production GPU engine**; select based on actual model and performance tests. |
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT-licensed, GGUF quantization ecosystem, CPU and multiple accelerator backends, lightweight server; multimodal image/audio/video paths are documented. | Quantization may reduce quality; supported architecture and multimodal projector compatibility are model-specific; lower throughput than GPU-specialized serving for some workloads. | **Default local/dev/edge path** and fallback engine; strong CPU-capable option. |
+| [vLLM](https://github.com/vllm-project/vllm) | High-throughput serving, batching and OpenAI-compatible endpoints. | Optional GPU profile; verify exact hardware, model, quantization and driver combination. | Apache-2.0 in upstream LICENSE. |
+| [SGLang](https://github.com/sgl-project/sglang) | LLM and multimodal serving runtime. | Alternative GPU profile; benchmark against vLLM under equivalent workload. | Apache-2.0 in upstream LICENSE. |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) | GGUF inference on CPU and supported accelerators. | Portable default candidate and CPU development profile. | MIT in upstream LICENSE. |
+| [Ollama](https://github.com/ollama/ollama) | Local model lifecycle/developer UX. | Optional developer profile; not production scheduler by default. | MIT repository license; model assets retain their own licenses. |
 
-Licenses checked: vLLM Apache-2.0, SGLang Apache-2.0, llama.cpp MIT. These are software licenses; model weight licenses remain separate.
+Official serving references:
+- https://docs.vllm.ai/en/latest/serving/openai_compatible_server/
+- https://docs.vllm.ai/en/latest/deployment/docker/
+- https://docs.sglang.ai/
+- https://github.com/ggml-org/llama.cpp/tree/master/tools/server
+- https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx
 
 ## Orchestration and MCP
 
-### LangGraph
-- Low-level graph runtime for long-running stateful agents.
-- Official docs describe durable execution, streaming, human-in-the-loop, persistence and checkpointing; interrupts can pause and resume with saved state.
-- MIT license.
-- Decision: candidate implementation for graph/checkpoint orchestration behind AI-Coder interfaces. Verify Postgres checkpoint support, idempotency and recovery semantics under fault-injection. Do not use LangChain abstractions unless needed.
+| Project | What to study | Decision | License note |
+|---|---|---|---|
+| [LangGraph](https://github.com/langchain-ai/langgraph) | Stateful graph execution, checkpointers, human-in-loop interrupts and PostgreSQL persistence. | Candidate behind `AgentOrchestrator`; test crash recovery before choosing. | MIT in upstream LICENSE. |
+| [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) | Official MCP client/server, tools/resources/prompts and stdio, Streamable HTTP, SSE transports. | Preferred protocol SDK candidate behind AI-Coder permission layer. | Verify license at pinned release; SDK is not a security sandbox. |
+| [OpenHands SDK](https://github.com/OpenHands/software-agent-sdk) | Agent server, event model, workspace and tool abstractions. | Targeted component reuse only after interface/license review. | Check exact repository tag and transitive packages. |
 
-References:
-- https://github.com/langchain-ai/langgraph
-- https://langchain-ai.github.io/langgraph/concepts/persistence/
-- https://langchain-ai.github.io/langgraph/concepts/human_in_the_loop/
+## Memory and retrieval
 
-### Model Context Protocol
-MCP standardizes JSON-RPC lifecycle/capability negotiation and server-provided tools/resources/prompts. Use official maintained SDKs and transport specifications rather than inventing an AI-Coder-only wire protocol. Begin with stdio and Streamable HTTP. Apply stricter host policy than protocol-level authorization alone.
+| Project | Use | Decision | License note |
+|---|---|---|---|
+| PostgreSQL + pgvector | Canonical metadata plus initial vector retrieval. | Preferred first deployment; reduces operational services. | Re-check extension version and PostgreSQL compatibility. |
+| [Qdrant](https://github.com/qdrant/qdrant) | Dedicated vector database. | Add only after scale/query/tenant tests show pgvector insufficient. | Apache-2.0 repository license. |
+| [Mem0](https://github.com/mem0ai/mem0) | Memory extraction/retrieval patterns. | Study and benchmark; retain user-visible governance. | Check selected repository/package license. |
+| [Graphiti](https://github.com/getzep/graphiti) | Temporal entity and relationship memory. | Defer; graph DB is not justified for first vertical slice. | Check exact release license and backing-store terms. |
+| [Chroma](https://github.com/chroma-core/chroma) | Lightweight vector store. | Alternative only; compare operations and ACL/query behavior against pgvector. | Verify current release license. |
 
-References:
-- https://modelcontextprotocol.io/specification/2025-11-25
-- https://github.com/modelcontextprotocol
+## Observability and evaluation
 
-## Retrieval and memory
-
-| Component | License observed | Recommendation |
-|---|---|---|
-| [pgvector](https://github.com/pgvector/pgvector) | PostgreSQL License | First retrieval backend; vector data stays alongside tenant metadata, joins and transactional records. |
-| [Qdrant](https://github.com/qdrant/qdrant) | Apache-2.0 | Optional later backend if load/scale or indexing features justify an independent vector service. |
-| [Langfuse](https://github.com/langfuse/langfuse) | MIT outside `ee/`; optional paid enterprise modules; OSS self-host docs note telemetry behavior. | Optional tracing/evaluation UI; keep OpenTelemetry as vendor-neutral core and explicitly configure telemetry. |
-
-Memory should remain an AI-Coder domain, not be delegated wholesale to a vector store. A vector index is a derived retrieval accelerator; canonical memory rows, provenance, ACL and deletion live in PostgreSQL.
+- [OpenTelemetry](https://opentelemetry.io/): vendor-neutral tracing/metrics/logs APIs.
+- [Langfuse](https://github.com/langfuse/langfuse): optional self-hosted LLM/agent tracing UI; review server and enterprise modules at selected release.
+- [Promptfoo](https://github.com/promptfoo/promptfoo): evaluation and red-team harness candidate; check plugins/license at pinned version.
 
 ## Reuse policy
 
-1. No wholesale fork of any of the four application platforms.
-2. Any source-code reuse requires file-level provenance, license headers/notices and dependency inventory.
-3. Model card, tokenizer, model weights, code and datasets can all have different licenses.
-4. Keep an SBOM and a `THIRD_PARTY_NOTICES.md` as dependencies are introduced.
-5. Re-run license review before every major release and before enabling commercial distribution/white-label features.
+No source code from listed products is copied into AI-Coder by this evaluation. Before adding a dependency:
+1. Pin tag/commit.
+2. Save root and relevant package licenses.
+3. Review notices, model-card conditions and transitive runtime licenses.
+4. Run vulnerability and compatibility scans.
+5. Record an ADR and add the dependency only for demonstrated need.

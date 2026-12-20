@@ -17,13 +17,38 @@ function Invoke-Git {
     }
 }
 
+function Invoke-Docker {
+    param(
+        [string[]]$Arguments,
+        [switch]$Quiet
+    )
+
+    # Windows PowerShell 5.1 can turn native stderr (including Docker's harmless
+    # DOCKER_INSECURE_NO_IPTABLES_RAW warning) into a terminating NativeCommandError
+    # when ErrorActionPreference is Stop. Temporarily use Continue only while invoking
+    # docker, then rely on its actual exit code for success/failure.
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        if ($Quiet) {
+            & docker @Arguments *> $null
+        }
+        else {
+            & docker @Arguments 2>&1 | ForEach-Object { Write-Host $_ }
+        }
+        $dockerExitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+
+    return $dockerExitCode
+}
+
 function Invoke-Compose {
     param([string[]]$Arguments)
     $allArguments = $script:composeFiles + $Arguments
-    # Merge native stderr into the output stream so benign Docker CLI warnings do not
-    # become terminating PowerShell errors when $ErrorActionPreference is Stop.
-    & docker compose @allArguments 2>&1 | ForEach-Object { Write-Host $_ }
-    $composeExitCode = $LASTEXITCODE
+    $composeExitCode = Invoke-Docker -Arguments $allArguments
     if ($composeExitCode -ne 0) {
         throw "Docker Compose failed (exit $composeExitCode): docker compose $($script:composeFiles -join ' ') $($Arguments -join ' ')"
     }
@@ -51,8 +76,7 @@ function Test-HttpEndpoint {
 function Test-ComposeExec {
     param([string[]]$Command)
     $allArguments = $script:composeFiles + @("exec", "-T") + $Command
-    & docker compose @allArguments 2>$null | Out-Null
-    return ($LASTEXITCODE -eq 0)
+    return ((Invoke-Docker -Arguments $allArguments -Quiet) -eq 0)
 }
 
 Push-Location $repoRoot
@@ -113,11 +137,8 @@ try {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         throw "Docker CLI was not found. Install/start Docker Desktop and retry."
     }
-    # Merge stderr into stdout before discarding it. Docker Desktop may emit a harmless
-    # DOCKER_INSECURE_NO_IPTABLES_RAW warning on stderr; PowerShell Stop preference must
-    # not convert that warning into a terminating script error.
-    & docker info 2>&1 | Out-Null
-    $dockerInfoExitCode = $LASTEXITCODE
+    # Use the same native-command wrapper for Windows PowerShell 5.1 and PowerShell 7.
+    $dockerInfoExitCode = Invoke-Docker -Arguments @("info") -Quiet
     if ($dockerInfoExitCode -ne 0) {
         throw "Docker Engine is unavailable (docker info exit code $dockerInfoExitCode). Start Docker Desktop and wait until its engine is running."
     }
@@ -175,7 +196,8 @@ try {
     if ($failedChecks.Count -gt 0) {
         Write-Host "`nThe following readiness checks did not pass: $($failedChecks.Key -join ', ')" -ForegroundColor Red
         Write-Host "`nRecent migration/API/worker logs:" -ForegroundColor Yellow
-        & docker compose @composeFiles logs --tail=100 migrate api worker redis flower prometheus grafana
+        $logArguments = $composeFiles + @("logs", "--tail=100", "migrate", "api", "worker", "redis", "flower", "prometheus", "grafana")
+        $null = Invoke-Docker -Arguments $logArguments
         throw "Full development startup did not pass every readiness check. Review the logs above; no database volume was deleted."
     }
 

@@ -74,11 +74,15 @@ Status vocabulary: NOT_STARTED, IN_PROGRESS, IMPLEMENTED_UNVERIFIED, TESTED_PASS
 |---:|---|---|---|
 | 1 | A1 | ADR-018, Redis/Celery ownership, outbox, health/readiness, metrics and cross-agent boundaries | IMPLEMENTED_UNVERIFIED |
 | 2 | A3 | Celery app, Redis broker, outbox/dispatcher, task status/retry/deadline infrastructure; preserve AgentRun | NOT_STARTED |
-| 3 | A5 | Asynchronous Knowledge processing, persisted parser states, idempotency/scope/retry tests | NOT_STARTED |
+| 3 | A5 | Asynchronous Knowledge processing, persisted parser states, idempotency/scope/retry tests | BLOCKED — A1 contract published; awaiting A3 task interface |
 | 4 | A6 | Workers/observability Compose profiles, exporters, dashboards, image pins, PowerShell runner | NOT_STARTED |
 | 5 | A2 | Model service health, loaded state, model identity, normalized failure visibility and tests | NOT_STARTED |
 | 6 | A4 | Control audit, full light/dark/system theme, chat UX, responsive/browser review | NOT_STARTED |
 | 7 | A1 | Final integration review and shared status reconciliation | NOT_STARTED |
+
+
+**A1 CYCLE-03 documentation commit (latest):** `bca725465f1bd9fba140aa08911c337d95beb4cd` (verified as the current main head at this check).  
+**A5 sequencing prework:** `9cecc95c9195e1d9aaf74aa61e14b5f6f168f061` records the Knowledge handoff plan; A5 correctly waits for A3's task interface before implementation.
 
 ### Accepted CYCLE-03 architecture contracts
 

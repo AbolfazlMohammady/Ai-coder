@@ -1,160 +1,96 @@
 # AI-Coder Implementation Roadmap
 
-**Status:** Proposed sequencing. No implementation status is implied by these tasks.
+**Status:** Proposed sequencing grounded in current repository inspection.  
+**Reviewed:** 2026-12-20
 
-## Guiding sequence
+## Current baseline
 
-Deliver one narrow end-to-end vertical slice at a time: local model inference → authenticated conversation → durable agent run → safe read-only tool → approval → sandboxed patch/test → resume/replay → project memory. Avoid implementing marketplace, multi-agent collaboration and multimodal breadth before the core loop is safe.
+Runnable foundation: React 19/Vite, FastAPI, PostgreSQL, conversation persistence, OpenAI-compatible text streaming, health endpoints and Compose. Compose declares optional llama.cpp, vLLM, SGLang and Ollama profiles; profile declarations do not prove a model loads or that GPU passthrough works.
 
-## Phase 0 — Architecture and contracts (current task)
+Not implemented: auth, workspace ownership, Alembic migrations, Redis worker, durable agent runs, typed tools, MCP execution, skill/plugin registry, memory/RAG, uploads, sandbox, reverse proxy, observability stack and comprehensive E2E/security suites.
 
-Deliverables:
-- Architecture, OSS evaluation, model strategy, roadmap and architecture decisions.
-- Typed interfaces for model adapter, model profile, agent run/event, tool manifest, permission decision, workspace and memory record.
-- Explicit deployment topology and security threat model.
+## Phase 0 — Local inference foundation (P0)
 
-Exit gates:
-- Product owner accepts contracts and scope boundaries.
-- No unresolved conflict between self-hosted default and README/config.
-- Hardware inventory collected from target host before selecting a default model.
+1. Reconcile README/config with no-cloud self-hosting.
+2. Define provider-independent typed adapter interface.
+3. Add capability metadata, model profiles and model health.
+4. Implement engine adapters for local engines behind the interface.
+5. Add deterministic mock inference conformance tests.
+6. Verify real local inference with a model artifact on known hardware.
+7. Pin production image/model revisions after compatibility checks.
 
-## Phase 1 — Self-hosted inference foundation (P0)
+Acceptance: clean deployment does not require external LLM credentials; a configured local model generation smoke test passes; tests prove no silent remote fallback.
 
-1. Replace external default URL/model/key assumptions with local inference configuration.
-2. Add model adapter interface and conformance tests; first local engine: llama.cpp for accessible CPU/GGUF path. Add vLLM/SGLang profiles for supported GPU hardware.
-3. Add model profile registry metadata and model health endpoint.
-4. Remove cloud credentials from default .env.example; include a local endpoint and optional internal auth.
-5. Update README and Compose with persistent model cache and inference health check.
-6. Ensure app startup works without internet or hosted API keys after model assets are present.
+## Phase 1 — Identity and database lifecycle (P0)
 
-Acceptance:
-- Clean compose startup with no cloud API keys.
-- Health and generation smoke test against a real local model artifact.
-- Test confirms no network call to hosted LLM domains.
-- Model profile metadata accurately reflects supported tools/modalities.
+1. Introduce Alembic; remove production startup `create_all`.
+2. Add User, Session, Workspace and membership models.
+3. Add workspace ownership/FKs to conversations, messages and artifacts.
+4. Implement tenant-aware service/repository boundaries and authorization.
+5. Add audit log, secret references and secure session handling.
+6. Test cross-user/workspace denial and migration upgrade paths.
 
-## Phase 2 — Persistence and identity foundation (P0)
+Acceptance: unauthenticated access is denied; changing resource IDs cannot access another tenant; migrations work from clean and supported prior schema.
 
-1. Introduce Alembic; remove startup `create_all` from production lifecycle.
-2. Add User, Session, Workspace, WorkspaceMember and API credential models.
-3. Add workspace ownership/FKs to conversations, messages and future artifacts.
-4. Implement tenant-aware service/repository boundaries and auth middleware.
-5. Add audit log and encrypted secret references.
+## Phase 2 — Durable Agent Runtime (P0)
 
-Acceptance:
-- Migration upgrade/downgrade tested against PostgreSQL.
-- Cross-workspace read/write isolation tests.
-- Unauthenticated APIs reject access by default.
-- API tokens are hashed and secrets never appear in logs.
+1. Add Redis and a dedicated worker.
+2. Add AgentRun, PlanStep, RunEvent, ToolInvocation, Approval and checkpoint tables.
+3. Define typed state machine and versioned event envelope.
+4. Add submit/status/event-replay/cancel/resume APIs.
+5. Implement leases, heartbeat, idempotency, bounded retries and recovery.
+6. Decouple browser SSE lifetime from the worker run.
 
-## Phase 3 — Durable agent run runtime (P0)
+Acceptance: API/browser disconnect does not kill a task; worker restart resumes safely; duplicate delivery does not repeat external side effects.
 
-1. Add Run, RunEvent, RunCheckpoint, ToolInvocation, ApprovalRequest tables.
-2. Add Redis and durable worker service; use outbox/transactional enqueue to avoid lost tasks.
-3. Implement state machine, leases, idempotency, bounded retries and cancellation.
-4. Add SSE replay using monotonic event sequence IDs.
-5. Add pause/approve/resume workflow.
-6. Evaluate LangGraph persistence versus a smaller in-house orchestrator; choose with fault-injection test evidence.
+## Phase 3 — Tools, policies and sandbox (P1)
 
-Acceptance:
-- Kill API during run; worker continues.
-- Kill worker; lease recovery resumes from safe checkpoint.
-- Browser disconnect/reconnect replays missed events.
-- Cancellation kills or cooperatively stops tools and sandbox.
-- Duplicate queue delivery does not duplicate side effects.
+1. Add tool manifests and JSON Schema validation.
+2. Add central authorization, approval and audit pipeline.
+3. Implement read-only project/file tools before writes and shell.
+4. Add disposable sandbox supervisor with non-root execution.
+5. Add CPU/RAM/process/disk/time limits and network deny-by-default.
+6. Add patch, Git diff, tests and verification evidence.
 
-## Phase 4 — Tool and MCP platform (P1)
+Acceptance: permission-denied and sandbox boundary tests pass; API/host never executes model-generated shell; no Docker socket or host root mount.
 
-1. Implement JSON Schema tool registry and versioned manifests.
-2. Central policy/permission engine, scoped approvals and audit trail.
-3. First-party read-only tools: list/read/search workspace files and repository metadata.
-4. MCP stdio and Streamable HTTP clients using official SDK.
-5. Capability discovery, allowlists, per-server credentials, timeouts/output limits and server health.
-6. UI for tool selection, permissions and audit history.
+## Phase 4 — MCP, skills and integrations (P1)
 
-Acceptance:
-- Invalid schema calls never execute.
-- Tool result injection cannot modify policy/system instructions.
-- Cross-tenant tool grants are impossible.
-- MCP server crash and timeout are contained.
+1. Use official MCP Python SDK behind internal interfaces.
+2. Start with stdio and Streamable HTTP.
+3. Add per-server allowlists, scoped credentials, timeouts, output caps and approvals.
+4. Add versioned skill manifests, provenance, scopes and permission review.
+5. Keep skill packages instruction-only by default; no bundled script auto-execution.
+6. Add plugin manifests for integrations without importing arbitrary remote code.
 
-## Phase 5 — Coding workspace and sandbox (P1)
+Acceptance: MCP protocol, transport security, permission and prompt-injection tests pass.
 
-1. Workspace/repository registry and repository instruction discovery.
-2. Dedicated sandbox supervisor; disposable container or stronger microVM for hostile multi-tenant workloads.
-3. Safe file tools and patch-based writes.
-4. Shell/test/lint/build tools with resource/network limits.
-5. Git status/diff and verification evidence.
-6. Artifact extraction and preview lifecycle.
+## Phase 5 — Memory, RAG and multimodal (P1)
 
-Acceptance:
-- Sandbox escape/path traversal/secret exfiltration tests.
-- API container has no Docker socket and does not execute generated shell.
-- File changes are scoped to workspace mount.
-- Commands persist exit code, bounded output and resource usage.
+1. Add upload validation and object storage.
+2. Add isolated document parser worker and provenance-aware chunks.
+3. Add PostgreSQL full-text plus pgvector.
+4. Evaluate Persian/English embedding model on actual repositories.
+5. Add scoped project/user memory with inspect/export/delete controls.
+6. Add vision model profile and typed image parts after runtime compatibility tests.
 
-## Phase 6 — Project knowledge and memory (P1)
+Acceptance: retrieval has source references, tenant ACL and deletion propagation; unsupported modalities fail explicitly.
 
-1. Typed content and attachment metadata.
-2. Object storage integration and document parsing.
-3. pgvector, hybrid retrieval and ACL-aware filtering.
-4. Project memory records with provenance and user correction/delete UX.
-5. Embedding model profile and re-embedding job lifecycle.
-6. Optional reranker behind evaluation gate.
+## Phase 6 — Operations and hardening (P1 ongoing)
 
-Acceptance:
-- Retrieval never leaks data across workspace boundaries.
-- Every retrieved chunk cites its source record and location.
-- Deletion removes canonical records and derived vectors.
-- Persian/English retrieval benchmark baseline.
+1. Add TLS reverse proxy and publish only ingress.
+2. Add OpenTelemetry instrumentation, metrics and dashboards.
+3. Add backup/restore drills and failure recovery playbooks.
+4. Add image/dependency/model provenance and upgrade policy.
+5. Add load, failure and security regression suites.
+6. Measure capacity on actual target hardware/model stack.
 
-## Phase 7 — Multimodal and product experience (P2)
+Acceptance: reproducible install, measured capacity envelope, tested restore and no known critical security gaps.
 
-1. Image attachments and vision model profile.
-2. Document parsing and structured extraction.
-3. Rich run timeline: plan, tool calls, approval, terminal output, verification.
-4. Model picker, profile details and locality labels.
-5. MCP/skills settings, project dashboard and keyboard/accessibility improvements.
-6. Audio/video only after engine support and UX/privacy design.
+## Explicit non-goals
 
-Acceptance:
-- Unsupported modality rejected with an actionable message.
-- File limits, MIME sniffing, malware scanning and retention enforced.
-- UI state derives from persisted events, not fragile prose parsing.
-
-## Phase 8 — Evaluation and operations (P1 ongoing)
-
-1. OpenTelemetry traces across API/worker/model/tools.
-2. Metrics and operational dashboards.
-3. Versioned agent evaluation harness and fixture repositories.
-4. Prompt injection, SSRF, sandbox, auth and multi-tenant red-team suite.
-5. Backup/restore drills and disaster recovery playbook.
-6. Resource quotas, usage accounting and worker/inference autoscaling policy.
-
-Acceptance:
-- CI runs unit, integration, migration, contract, security and frontend build tests.
-- Each model update triggers regression suite.
-- A backup is restored successfully in a documented drill.
-- No feature is called complete without tests and evidence.
-
-## Suggested delivery slices
-
-| Slice | User-visible outcome | Backend scope |
-|---|---|---|
-| A | Chat reliably uses a locally hosted model | Adapter, local endpoint, health, config |
-| B | Multiple local models selectable by role | Registry/profile/router |
-| C | Agent can plan and report progress | Runs/events/state machine |
-| D | Read-only project exploration | Tool registry/policy/context |
-| E | Safe code edits and tests | Sandbox, patch, command logs |
-| F | Pause/approve/resume/recover | Durable checkpoints, approvals, leases |
-| G | Project-aware answers | File ingestion, ACL retrieval, memory |
-| H | Image/doc understanding | Multimodal content model, parsers, vision adapter |
-
-## Blocking dependencies
-
-- Target hardware inventory blocks default model selection.
-- Identity/tenant contracts block public deployment.
-- Tool permission model blocks MCP and code execution.
-- Durable run/event schema blocks agent UX and subagents.
-- Sandbox threat model blocks shell execution.
-- License review blocks model redistribution or white-label bundling.
+- Training a foundation model from scratch.
+- Requiring OpenAI, Anthropic, Gemini or OpenRouter credentials.
+- Claiming open-weight parity with closed frontier models without benchmark evidence.
+- Introducing microservices/Kubernetes before measured need.
+- Enabling unrestricted arbitrary shell, Docker socket access or auto-executing third-party plugins.

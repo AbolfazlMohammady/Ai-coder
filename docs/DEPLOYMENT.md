@@ -163,3 +163,42 @@ Do not claim production readiness until these gates are implemented and tested.
 Current app state is persisted in PostgreSQL. There is no durable asynchronous agent-run runtime yet, so long-running agent recovery after worker restart is not currently applicable. Browser chat streaming is request-bound in the current implementation.
 
 When durable runs are implemented, recovery must be exercised by killing/restarting a worker during a task and verifying event replay, lease expiry, idempotent retry and final-state correctness.
+## 9. CYCLE-03 optional profiles (implementation target)
+## 9. CYCLE-03 optional profiles (implementation target)
+
+This section defines the intended workflow after A3/A6 implementation. The current Compose source must be inspected before assuming these profiles exist; this documentation alone does not make them runnable.
+
+Default:
+
+```powershell
+docker compose up -d
+```
+
+Optional background jobs:
+
+```powershell
+docker compose --profile workers up -d
+```
+
+Optional workers plus monitoring:
+
+```powershell
+docker compose --profile workers --profile observability up -d
+```
+
+Expected profile membership:
+- workers: private Redis broker, Celery worker and Flower; no Celery Beat until a real recurring job exists.
+- observability: Prometheus, Grafana, PostgreSQL exporter, Redis exporter and application/worker metric scrape targets.
+
+Security and resource requirements:
+- Keep Redis, worker, Prometheus, exporters and database unexposed on host ports. Flower and Grafana bind to 127.0.0.1 only.
+- Do not mount Docker socket. Keep optional service networks private and dependencies explicit.
+- Pin service images to tested versions; production definitions should use immutable digests where practical. Unbounded latest tags are not acceptable.
+- Do not reserve GPU or download model weights in the default graph. Do not start workers/monitoring by default.
+- Document resource limits and retention settings; verify Windows Docker Desktop compatibility rather than assuming Linux-only Compose options work.
+
+Operational semantics:
+- PostgreSQL is authoritative for job state and transactional outbox. Redis is only the Celery broker.
+- AgentRun stays on its PostgreSQL lease/event worker and is not moved to Celery.
+- Knowledge ingestion is the first Celery task family. Tasks are at-least-once and idempotent; failure/status is persisted in PostgreSQL.
+- Validate profiles with Compose config, clean startup, worker restart/redelivery and actual Prometheus scrape tests before marking them accepted.

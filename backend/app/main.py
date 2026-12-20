@@ -12,6 +12,7 @@ from app.routers.conversations import router as conversations_router
 from app.routers.models import router as models_router
 from app.routers.runs import router as runs_router
 from app.routers.jobs import router as jobs_router
+from app.routers.knowledge import router as knowledge_router
 from app.jobs.dispatcher import OutboxDispatcher
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from starlette.responses import Response
@@ -59,6 +60,7 @@ app.include_router(conversations_router)
 app.include_router(models_router)
 app.include_router(runs_router)
 app.include_router(jobs_router)
+app.include_router(knowledge_router)
 
 
 @app.middleware("http")

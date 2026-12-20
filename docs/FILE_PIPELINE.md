@@ -1,6 +1,6 @@
 # File Ingestion Pipeline
 
-**Status:** Bounded extraction primitives and the scoped text persistence boundary exist. Upload API, object storage, malware scanning and background jobs remain unimplemented.
+**Status:** Bounded extraction primitives and scoped persistence exist. A local-development endpoint now accepts extracted text and schedules chunk indexing through the durable background-job runtime. Binary upload API, object storage and malware scanning remain unimplemented.
 
 ## Supported parsers
 
@@ -32,13 +32,13 @@ Optional parser libraries are imported only at the relevant boundary. Missing de
 
 The parser returns SHA-256, safe basename, normalized media type, byte size, optional page count and warnings. Chunk records preserve exact source character offsets. The persistence service validates scope/input, enforces scope+digest idempotency, stages source/chunks and flushes atomically under the caller-owned transaction. It does not commit.
 
-Parser failures are returned as typed errors before persistence; callers should translate them to a safe client error and record a sanitized diagnostic. A background ingestion service is not yet implemented, so durable `failed` source-state transitions are not claimed.
+Parser failures are returned as typed errors before persistence; callers should translate them to a safe client error and record a sanitized diagnostic. Durable text indexing runs as `knowledge.ingest` after extracted text is staged in PostgreSQL. The worker uses short transactions, rechecks the source under a row lock before writing chunks, persists `indexed` / `empty` / sanitized `failed` states and clears staged text after terminal parser outcomes. Retryable infrastructure failures leave the staged text available for redelivery.
 
 ## Data lifecycle
 
 Source and chunk list/get/delete operations require an exact ScopeRef filter. Pagination is bounded. Source deletion removes derived chunks in the same caller transaction. Scope filtering is not user authorization; public upload APIs must wait for A3 identity and ACL integration.
 
-Object storage, upload API, background parser jobs, antivirus/signature validation and retention scheduler are not implemented. Do not upload untrusted binary content to a publicly reachable endpoint.
+`POST /api/v1/knowledge/sources` accepts extracted text only; it is not a binary upload endpoint. The scope fields are not authenticated, so this endpoint and the generic job APIs are local-development only. Object storage, binary upload, antivirus/signature validation and retention scheduling are not implemented. Do not upload untrusted binary content to a publicly reachable endpoint.
 
 ## Verification
 

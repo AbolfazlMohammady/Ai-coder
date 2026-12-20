@@ -1,6 +1,7 @@
 # AI-Coder Agent Status
 
 **Reviewed:** 2026-12-20  
+**Latest Agent 05 ledger commit:** `80446beeab52210039e2373bc43e27849621a106` (verified on `main`).  
 **Branch:** main  
 **Agent 03 implementation commit:** `386cec0816abdfa6fc6e92fa809ee58306a7350b` (verified on `main`).  
 **Target runtime:** Owner's Windows PC + Docker Desktop. No dedicated server is assumed.  
@@ -68,9 +69,9 @@ No production code, Compose, test, frontend, Figma or A4-owned file was modified
 
 ## Verification and limitations
 
-- GitHub API ref/tree/source reads only. A GitHub connector cannot inspect local uncommitted changes or execute git status/local git fetch, PowerShell, Docker Compose, pytest, Ruff, npm build or browser tests.
-- Local working-tree status is UNKNOWN, not clean.
-- Tests executed: none. Exit code: not applicable. Runtime acceptance: IMPLEMENTED_UNVERIFIED or BLOCKED.
+- GitHub API ref/tree/source reads only for repository work. The execution container has Python 3.13.5 and pytest 9.0.2 installed, but no repository checkout; `git clone` failed DNS. `python -m pytest --version` exited 0; `python -m ruff --version` exited 1 because Ruff is not installed. No project pytest suite, PowerShell, Docker Compose, Alembic/PostgreSQL, npm build or browser test was executed.
+- Local working-tree status is UNKNOWN, not clean. Remote `main` was read by GitHub tree/source API after the Agent 05 updates.
+- Tests executed: pytest version probe only (exit code 0); no project tests executed. Ruff version probe exit code 1 (module absent). Runtime acceptance: IMPLEMENTED_UNVERIFIED or BLOCKED.
 - Commit SHA is filled after the A1 commit is created and main ref is verified.
 
 Status vocabulary: NOT_STARTED, IN_PROGRESS, IMPLEMENTED_UNVERIFIED, TESTED_PASS, BLOCKED, DONE.

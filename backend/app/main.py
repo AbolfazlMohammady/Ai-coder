@@ -7,6 +7,7 @@ from sqlalchemy import text
 from app.config import settings
 from app.db import Base, engine
 from app.routers.conversations import router as conversations_router
+from app.routers.models import router as models_router
 
 
 @asynccontextmanager
@@ -17,7 +18,7 @@ async def lifespan(_: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="0.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
@@ -26,6 +27,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(conversations_router)
+app.include_router(models_router)
 
 
 @app.get("/health/live", tags=["health"])

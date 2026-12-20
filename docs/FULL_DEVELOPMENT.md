@@ -39,7 +39,7 @@ The script never runs `docker compose down -v`, never deletes named volumes, and
 | Service | Local URL / purpose |
 |---|---|
 | Frontend | http://localhost:8080 |
-| API | Internal to the Compose network; health: `/health/ready`, metrics: `/metrics` |
+| API | http://localhost:8000/docs (loopback only); health: `/health/ready`, metrics: `/metrics` |
 | PostgreSQL | Private Compose network; persistent named volume |
 | Redis | Private Compose network; persistent named volume |
 | Celery worker | `knowledge` queue; PostgreSQL remains the durable job-status source |

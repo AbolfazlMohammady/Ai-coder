@@ -1,5 +1,6 @@
 import json
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,10 +10,100 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import SessionLocal, get_session
 from app.models import Conversation, Message
+from app.providers.openai_compatible import ProviderError
 from app.providers.registry import get_chat_provider
 from app.schemas import ConversationCreate, ConversationOut, MessageCreate, MessageOut
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
+
+
+# Public error messages are deliberately independent of upstream exception text.
+# This keeps credentials, internal URLs and transport diagnostics out of SSE.
+_PROVIDER_ERROR_RESPONSES: dict[str, tuple[str, str]] = {
+    "inference_unavailable": (
+        "inference_unavailable",
+        "The configured local model runtime is unavailable. Start the selected local inference service and check its health.",
+    ),
+    "inference_timeout": (
+        "inference_timeout",
+        "The local model request timed out. Check model load and runtime capacity, then retry.",
+    ),
+    "inference_protocol_error": (
+        "inference_protocol_error",
+        "The local model runtime returned an invalid or incomplete response. Check runtime compatibility and logs.",
+    ),
+    "configured_model_not_loaded": (
+        "model_not_loaded",
+        "The inference service is reachable, but the configured model is not loaded. Load the configured model before retrying.",
+    ),
+    "model_not_loaded": (
+        "model_not_loaded",
+        "The configured local model is not loaded. Load the model before retrying.",
+    ),
+    "model_missing": (
+        "model_missing",
+        "The configured model artifact is missing. Supply a valid local model artifact and restart the selected runtime.",
+    ),
+    "inference_rate_limited": (
+        "inference_overloaded",
+        "The local model runtime is busy. Wait briefly and retry.",
+    ),
+    "inference_overloaded": (
+        "inference_overloaded",
+        "The local model runtime is busy. Wait briefly and retry.",
+    ),
+    "inference_auth_failed": (
+        "inference_configuration_error",
+        "The local inference runtime rejected its configured local credentials. Check the local runtime configuration.",
+    ),
+    "inference_endpoint_not_found": (
+        "inference_configuration_error",
+        "The selected local inference runtime does not expose the required API endpoint. Check the backend/runtime configuration.",
+    ),
+    "inference_upstream_error": (
+        "inference_unavailable",
+        "The local model runtime reported an internal error. Check its local logs and retry when healthy.",
+    ),
+    "inference_endpoint_rejected": (
+        "inference_configuration_error",
+        "The local inference runtime rejected the request. Check model and runtime compatibility.",
+    ),
+}
+
+
+def _sse_event(payload: dict[str, str]) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _provider_error_event(error: ProviderError) -> str:
+    code, message = _PROVIDER_ERROR_RESPONSES.get(
+        error.code,
+        (
+            "inference_error",
+            "The local model request failed. Check the selected runtime configuration and retry.",
+        ),
+    )
+    return _sse_event({"type": "error", "code": code, "message": message})
+
+
+def _unexpected_error_event() -> str:
+    return _sse_event(
+        {
+            "type": "error",
+            "code": "inference_error",
+            "message": "The local model request failed unexpectedly. Check the API and local runtime logs.",
+        }
+    )
+
+
+def _empty_response_error_event() -> str:
+    return _sse_event(
+        {
+            "type": "error",
+            "code": "inference_empty_response",
+            "message": "The local model returned no user-visible text. Tool-call execution is not enabled; check the model/runtime response configuration.",
+        }
+    )
 
 
 @router.get("", response_model=list[ConversationOut])
@@ -51,6 +142,7 @@ async def chat(
     if conversation is None:
         raise HTTPException(404, "Conversation not found")
 
+    # The user turn is durable even if generation later fails or is interrupted.
     session.add(Message(conversation_id=conversation_id, role="user", content=payload.content))
     await session.commit()
     result = await session.scalars(
@@ -61,25 +153,34 @@ async def chat(
 
     async def event_stream() -> AsyncIterator[str]:
         answer: list[str] = []
+        provider_stream = provider.stream(history)
         try:
-            async for token in provider.stream(history):
-                answer.append(token)
-                yield f"data: {json.dumps({'type': 'delta', 'content': token}, ensure_ascii=False)}\n\n"
+            # Explicitly close the provider iterator on normal completion, upstream
+            # failure or StreamingResponse cancellation after a client disconnect.
+            async with aclosing(provider_stream) as stream:
+                async for token in stream:
+                    answer.append(token)
+                    yield _sse_event({"type": "delta", "content": token})
+
+            # An empty stream is not a successful assistant turn (and may indicate
+            # an unsupported tool-call-only response).
+            if not answer:
+                yield _empty_response_error_event()
+                return
+
             async with SessionLocal() as write_session:
                 write_session.add(
                     Message(conversation_id=conversation_id, role="assistant", content="".join(answer))
                 )
                 await write_session.commit()
-            yield 'data: {"type":"done"}\n\n'
+            yield _sse_event({"type": "done"})
+        except ProviderError as exc:
+            yield _provider_error_event(exc)
         except Exception:
-            yield (
-                "data: "
-                + json.dumps(
-                    {"type": "error", "message": "The configured local model runtime request failed."},
-                    ensure_ascii=False,
-                )
-                + "\n\n"
-            )
+            # Never serialize arbitrary exception text into a client-visible event.
+            yield _unexpected_error_event()
+        # asyncio.CancelledError is intentionally not caught: ASGI cancellation
+        # propagates to the provider and aclosing releases its HTTP/SSE resources.
 
     return StreamingResponse(
         event_stream(),

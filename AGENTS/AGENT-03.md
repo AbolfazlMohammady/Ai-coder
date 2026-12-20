@@ -2,8 +2,8 @@
 
 **Role:** FastAPI domain modules, durable task execution, model gateway and tool orchestration  
 **Previous milestone:** Runtime/tool/MCP/skills/memory architecture docs delivered.  
-**Current cycle:** CYCLE-03 — Durable Background Job Infrastructure  
-**Status:** IMPLEMENTED_UNVERIFIED — CYCLE-03 outbox/Celery source committed; Redis/PostgreSQL runtime validation remains BLOCKED
+**Current cycle:** CYCLE-04 — Backend / Chat Integration / Agent Runtime  
+**Status:** IN_PROGRESS — CYCLE-03 background jobs remain IMPLEMENTED_UNVERIFIED; CYCLE-04 chat integration underway
 
 ## Implemented source scope
 
@@ -125,3 +125,43 @@ No files deleted. No frontend or Compose files changed.
 - Tests and source are IMPLEMENTED_UNVERIFIED, not TESTED_PASS.
 - Existing local DBs must run the additive migration after backup; do not drop volumes.
 - Security remains local-development only: job APIs have no auth/tenant authorization. Do not expose publicly.
+
+
+---
+
+# CYCLE-04 — Backend / Chat Integration / Agent Runtime
+
+**Status:** IN_PROGRESS — source inspection complete; conversation stream lifecycle hardening and deterministic route tests are being added.
+
+## Source-backed diagnosis
+
+- The visible DEMO MOCK response is selected by `get_chat_provider()` from `settings.inference_mode`. The process setting defaults to `mock`; Compose/environment may override it. The route itself does not hard-code the mock response.
+- `POST /api/conversations/{conversation_id}/chat` persists the user message before generation, loads the full conversation history, then obtains the single provider from A2's `get_chat_provider()` factory.
+- The route streams provider deltas and persists an assistant message only after the provider iterator completes. This already prevents a provider exception from persisting a partial assistant answer.
+- The route currently catches all ordinary exceptions and emits one generic error event without a stable code. It does not explicitly close the provider iterator on client disconnect. `asyncio.CancelledError` is not caught by the current broad `except Exception` on supported Python versions, but explicit cleanup is still required.
+- A2's provider contract exposes `ChatProvider.stream()`, `ProviderHealth`, and typed `ProviderError` subclasses. Provider transport/SSE parsing belongs exclusively to A2 and will not be duplicated here.
+- The provider currently supports text deltas only. No typed model tool-call contract is available to A3; tool execution remains disabled.
+
+## CYCLE-04 implementation plan
+
+1. Preserve the existing conversation API and SSE event names (`delta`, `done`, `error`).
+2. Explicitly close the provider async iterator when the response completes, fails or the client disconnects.
+3. Normalize known provider failure codes to a bounded public error vocabulary and safe actionable messages. Never echo provider exception text, URLs, credentials or internal diagnostics.
+4. Persist the assistant message only after a non-empty provider stream completes successfully. A partial, interrupted, empty or failed stream must not become a completed assistant message.
+5. Add deterministic route-level tests using fake providers and fake sessions for success, partial failure, error normalization and disconnect cleanup.
+6. Keep AgentRun on its PostgreSQL lease/event/replay/cancel lifecycle; Celery remains reserved for Knowledge background jobs.
+
+## Ownership and handoffs
+
+- A2: keep provider errors typed and sanitized; map HTTP 429 to a stable overload/rate-limit code and distinguish a configured model that is not loaded from a generic protocol failure where the runtime supports that diagnosis. A3 consumes these codes only.
+- A4: existing SSE contract remains `delta.content`, `done`, and `error.message`; an additive `error.code` field is provided. No frontend files are modified by A3.
+- A5: no Knowledge retrieval is injected into chat in this task until the typed retrieval/context contract is agreed and implemented.
+- A6: no Compose changes are made by A3; validate the API's effective `INFERENCE_MODE` and `INFERENCE_BACKEND` environment after the profile wiring lands.
+- A1: review the stable error vocabulary and the exact success/failure persistence semantics during integration review.
+
+## Verification
+
+- Latest inspected main before CYCLE-04 edits: `d07b413acd7d4bf9f2e369da72ec83cc2a8a848a`.
+- GitHub source reads only; local working-tree status is UNKNOWN.
+- Python/pytest/Ruff/Docker/PowerShell commands have not been executed in this environment.
+- All new source/tests remain **IMPLEMENTED_UNVERIFIED** until an actual test run or CI result is available.

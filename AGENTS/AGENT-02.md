@@ -25,14 +25,17 @@
 - `backend/app/providers/registry.py`
 - `backend/app/routers/models.py`
 - `.env.example`
-- `tests/model/test_mode_config.py` (new/updated)\n- `tests/model/test_registry.py` (new)
+- `tests/model/test_mode_config.py` (new/updated)
+- `tests/model/test_registry.py` (new)
 
 ### Remaining / integration dependencies
-- A6 owns Compose and test harness. Compose currently injects an LLM URL and starts API with DB/web in the default service graph; align environment injection with `INFERENCE_MODE=mock` and provide an explicit CPU runtime profile plus fail-fast GGUF path/readability validation.
-- A6 should check llama.cpp image command and health endpoint against a pinned image digest.
+- A6 owns Compose and test harness. As inspected at HEAD `c4f8301`, `compose.yaml` still does not explicitly pass `INFERENCE_MODE` or `INFERENCE_BACKEND` to the API service. A6 must wire those values so the `.env.example` mock default is effective in Docker.
+- A6 must keep CPU llama.cpp opt-in, validate GGUF path/readability before container startup, confirm the image command and health endpoint against a pinned image digest, and add the canonical PowerShell test runner. The current Compose llama.cpp image and GPU engine examples use mutable tags.
+- A3 owns API run lifecycle. Provider stream cancellation releases its semaphore, but end-to-end HTTP disconnect cancellation and the interaction with durable runs require A3-owned integration tests.
+- The GitHub-only environment cannot inspect a local working tree or run Python, Ruff, PowerShell, Docker, Alembic, npm or browser tests. No runtime test has been marked passed.
 - A3 owns run lifecycle; disconnect/cancellation semantics need API integration tests with the provider's cancellation-safe semaphore.
 - Existing legacy `backend/tests/` files remain untouched because relocating A5/A6 tests is outside A2 ownership.
-- The mock default is only safe when Compose preserves its mode/backend values; compose.yaml has not been changed in this A2-only pass.
+- The mock default is correctly represented in backend configuration and `.env.example`, but Docker startup remains unverified until A6 wires mode/backend explicitly in Compose.
 
 ## Acceptance checklist
 - [x] Mock vs local configuration represented explicitly.

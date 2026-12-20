@@ -1,8 +1,9 @@
 # Agent 05 — Memory / Knowledge / Multimodal
 
 **Role:** Project/user memory, RAG, documents, files and vision inputs  
-**Current cycle:** CYCLE-02 — Final Integration & Acceptance  
-**Status:** IMPLEMENTED_UNVERIFIED
+**Previous cycle:** CYCLE-02 — Final Integration & Acceptance
+**Current cycle:** CYCLE-03 — Knowledge Background Processing  
+**Status:** IMPLEMENTED_UNVERIFIED — CYCLE-03 Knowledge task integration committed; runtime verification pending
 
 ## Delivered implementation
 
@@ -74,29 +75,83 @@ No files deleted. No Agent 04 frontend/Figma, A2 inference, A3 runtime/migration
 
 # CYCLE-03 — Knowledge Background Processing
 
-**Status:** BLOCKED — waiting for Agent 01 architecture contract and Agent 03 Celery implementation.
+**Status:** IMPLEMENTED_UNVERIFIED — source, migration, API and tests committed; pytest/PostgreSQL/Redis/Celery/Compose execution not available in this environment.
 
-## Readiness review (2026-12-20)
+## Delivered
 
-- Current remote `main` HEAD at review: `35273e64a2d0f8e93d72dd938fa7dc61eb62681e`.
-- Agent 01's Redis/Celery/background ownership ADR and shared task interface are not present in the current repository tree.
-- `AGENTS/AGENT-03.md` still describes CYCLE-02 durable AgentRun work; it does not define a Celery app, task registry, retry/deadline contract, or task submission/status API.
-- No Celery/Redis task implementation or knowledge processing task exists in the current source tree.
-- Existing PostgreSQL-backed AgentRun worker must remain separate; Agent 05 will not enqueue knowledge work through AgentRun or move AgentRun execution to Celery.
-- No production code was changed for CYCLE-03 before upstream contracts were available.
+- Added `POST /api/v1/knowledge/sources` for local-development submission of already-extracted text. It creates a scoped Knowledge source and a durable `knowledge.ingest` job in the caller's PostgreSQL transaction.
+- Added `backend/app/knowledge/jobs.py`: stages bounded extracted text in PostgreSQL, submits only stable source/scope identifiers to the generic jobs API, derives a stable idempotency key from scope + SHA-256, handles concurrent source creation with a savepoint, and re-arms terminal failed/expired jobs on an explicit resubmission.
+- Added `backend/app/knowledge/tasks.py`: registers the A5-owned async handler with `register_handler("knowledge.ingest", ...)`. The handler does not import or configure Celery/Redis. It reloads source data using the exact scope, chunks outside DB transactions, then rechecks and persists under a row lock.
+- Added nullable `KnowledgeSource.pending_text` staging field and additive migration `0003_knowledge_ingestion_staging`. Staged text is cleared after indexed/empty completion or permanent parser failure.
+- Persisted parser lifecycle: `processing`, `indexed`, `empty`, and sanitized `failed`. Retryable infrastructure failures preserve staged text for at-least-once delivery.
+- Duplicate deliveries are safe: terminal source states return without recreating chunks. Chunk persistence is one transaction; existing derived chunks are replaced atomically.
+- Deletion is serialized with worker finalization. A worker rechecks source existence/status/digest under a row lock before writing chunks, so a deletion or source replacement cannot be undone by stale work.
+- Scope mismatches cannot read or mutate a source. ScopeRef remains a data filter, not an authorization grant.
+- Added root tests in `tests/memory/test_knowledge_background_jobs.py` for successful indexing, duplicate submission/delivery, empty extraction, sanitized parser failure, explicit retry re-arming, cross-scope isolation, deletion-before-worker and transaction rollback.
+- Updated `docs/MEMORY_AND_RAG.md`, `docs/FILE_PIPELINE.md` and `docs/BACKGROUND_JOBS.md`.
 
-## Agent 05 implementation plan after A1/A3 handoff
+## Important boundary
 
-1. Consume only the task submission/result interface documented by A1 and implemented by A3; do not instantiate Celery or Redis from the knowledge domain.
-2. Keep extraction/chunking/persistence orchestration in a knowledge-owned application service/task handler, with task wrapper thin and serializable.
-3. Persist `processing`, `indexed`, `empty` and sanitized `failed` lifecycle states using short DB transactions. Never keep a DB session/transaction open during file extraction.
-4. Make submission idempotent using the existing scoped source digest and a stable task idempotency key; define duplicate behavior with A3's task contract.
-5. On retry, re-read source state and avoid duplicate chunks; use explicit terminal/retryable error classification and never persist raw exception text or secrets.
-6. Define deletion-while-processing behavior with a state/version guard so a stale worker cannot recreate deleted chunks.
-7. Preserve existing ScopeRef filters and offsets; they remain data filters, not authenticated tenant authorization.
-8. Add root `tests/memory/` coverage for task success, duplicate submission, retry, parser failure, rollback, empty extraction, cross-scope access and deletion races.
-9. Verify worker integration using A3's real test harness and A6's opt-in workers profile. Do not claim TESTED_PASS before execution.
+The new endpoint accepts extracted text only; it is not a binary upload/object-storage API and does not run file extraction itself. Existing extraction functions remain a separate parser boundary. The staging column temporarily stores up to the existing 5,000,000-character limit and is cleared after terminal parser outcomes. This endpoint and job APIs remain local-development only because authentication and trusted scope authorization are not implemented. Do not expose them to untrusted networks.
 
-## Handoff required before implementation
+No Celery app, Redis configuration, task dispatcher, generic job status API, AgentRun worker, Compose profile, frontend or A6-owned file was modified by A5. The handler uses A3's published registry contract and is imported lazily by the generic task wrapper.
 
-Agent 01 must publish the ADR and task/observability contracts. Agent 03 must publish the actual Celery app/task interface, serialization/retry/deadline semantics, and integration tests. Agent 06 must provide the opt-in workers profile and test entry point. Until those are present, this assignment remains BLOCKED by sequencing rather than by a knowledge-code defect.
+## Files changed in CYCLE-03
+
+- `backend/app/knowledge/jobs.py` (new)
+- `backend/app/knowledge/tasks.py` (new)
+- `backend/app/knowledge/models.py`
+- `backend/app/knowledge/service.py` (source row lock during deletion)
+- `backend/app/routers/knowledge.py` (new)
+- `backend/app/main.py` (mount Knowledge router)
+- `backend/migrations/versions/0003_knowledge_ingestion_staging.py` (new)
+- `tests/memory/test_knowledge_background_jobs.py` (new)
+- `docs/MEMORY_AND_RAG.md`
+- `docs/FILE_PIPELINE.md`
+- `docs/BACKGROUND_JOBS.md`
+- `AGENTS/AGENT-05.md`
+
+## Verification evidence
+
+- GitHub main source reads and writes completed. Current source is committed directly to `main`.
+- A local clone attempt failed because this environment could not resolve `github.com`; there is no local working tree to execute the repository's tests.
+- The new pytest module, existing Knowledge tests, Ruff, Alembic upgrade, PostgreSQL transaction/locking behavior, Redis broker delivery, Celery worker execution and Docker Compose profile were **NOT RUN**.
+- Therefore all CYCLE-03 criteria below remain `IMPLEMENTED_UNVERIFIED`, not `TESTED_PASS`.
+- A6's opt-in worker profile and canonical Windows runner remain external runtime acceptance steps; no claim is made that the task executes in Docker yet.
+
+## CYCLE-03 acceptance status
+
+| Criterion | Status |
+|---|---|
+| A5-owned `knowledge.ingest` handler registered through generic A3 registry | IMPLEMENTED_UNVERIFIED |
+| Stable JSON-only source/scope payload; no file bytes or raw text in broker payload | IMPLEMENTED_UNVERIFIED |
+| Durable staged text and task/outbox created in caller transaction | IMPLEMENTED_UNVERIFIED |
+| Scoped source reload and cross-scope isolation | IMPLEMENTED_UNVERIFIED |
+| Duplicate submission and at-least-once delivery idempotency | IMPLEMENTED_UNVERIFIED |
+| `processing` / `indexed` / `empty` / sanitized `failed` lifecycle | IMPLEMENTED_UNVERIFIED |
+| Retryable infrastructure failures preserve staged input | IMPLEMENTED_UNVERIFIED |
+| Explicit resubmission re-arms failed/expired job | IMPLEMENTED_UNVERIFIED |
+| Atomic chunk persistence and source provenance offsets | IMPLEMENTED_UNVERIFIED |
+| Delete-while-processing cannot resurrect source/chunks | IMPLEMENTED_UNVERIFIED |
+| Migration upgrade against PostgreSQL and existing data | NOT RUN |
+| Redis/Celery delivery, restart and retry integration | NOT RUN |
+| Windows Docker Desktop opt-in worker profile | NOT RUN |
+| Authenticated tenant/workspace authorization | NOT IMPLEMENTED |
+
+## CYCLE-03 commit references
+
+- `4a856560d268038875aea8478b065a7ff9f1e380` — Knowledge staging/submission service
+- `f959a3599f3f76751ad4f7afabf26f1ff4b30f87` — Knowledge task handler
+- `b173c7beda20efdcf032aec5271eef175b589cbd` — staging migration
+- `593f9fe675c45dc59aa86b6e649daf32a94e1436` — Knowledge source model
+- `a4c28f7f611597d1039ecea665bb577507bfaa84` — deletion lock
+- `f018e02517c507ecc64a75f85aca59e1867b0b55` — Knowledge API route
+- `f6dcd1ccbba57f7cefe49823db552400981667ed` — route registration
+- `6a437f1ed6bfd9141c9bcaa9467456748417d19a` — async ingestion tests
+- `74d4ec30c37249316559c57d7d16f2ffaa44ff2a` — terminal-job retry re-arming
+- `5c96767ae979225ba4448857b145fcedf68ded79` — concurrent source staging
+- `5a78983d658ef4df7f7d3e70a4130582d02308c6` — bounded metadata validation
+- `2e91c2de36c36ca9048ce7a17da6e41bc3878768` — memory/RAG docs
+- `0bd56143ddb2c28beb6eef69ff11b815f8ec3399` — file pipeline docs
+- `fd5e00d572e56beb19edd2adf7b619beeb55170c` — background jobs docs
+

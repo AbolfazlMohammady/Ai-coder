@@ -1,6 +1,10 @@
 # Opt-in full development stack.
 # Usage: docker compose -f compose.yaml -f compose.full-dev.yaml --profile full-dev up -d --build
 services:
+  web:
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+
   api:
     image: ai-coder-backend:dev
     ports:

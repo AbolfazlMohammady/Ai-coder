@@ -51,3 +51,17 @@ Source changes are IMPLEMENTED_UNVERIFIED until actual execution evidence exists
 ## Owner handoff
 
 After all six agents finish: pull main with fast-forward only; run the documented mock workflow; record hardware; configure an operator-supplied local model; start the local inference profile explicitly; run real generation smoke test; share redacted results with A1. Do not run destructive Docker volume/image cleanup. Preserve existing database and monitoring volumes.
+
+## Agent dispatch packets
+
+The exact reusable role prompt and the exact per-agent CYCLE-04 assignment are bundled with the shared cycle rules in `AGENTS/CYCLE-04/DISPATCH/`. Give each agent its matching packet before it starts:
+
+- [Dispatch index](DISPATCH/README.md)
+- [Agent 01 packet](DISPATCH/AGENT-01.md)
+- [Agent 02 packet](DISPATCH/AGENT-02.md)
+- [Agent 03 packet](DISPATCH/AGENT-03.md)
+- [Agent 04 packet](DISPATCH/AGENT-04.md)
+- [Agent 05 packet](DISPATCH/AGENT-05.md)
+- [Agent 06 packet](DISPATCH/AGENT-06.md)
+
+Each packet preserves both source instructions verbatim. Creating packets does not automatically launch independent agent sessions.

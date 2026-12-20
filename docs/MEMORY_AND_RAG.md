@@ -38,9 +38,9 @@ Memory records support scoped save/list/delete and expiry filtering. Automatic e
 
 ## Asynchronous ingestion boundary
 
-`POST /api/v1/knowledge/sources` accepts already-extracted text and submits `knowledge.ingest` through the PostgreSQL job/outbox contract. The task payload contains only source/scope identifiers. Text is staged temporarily in the `knowledge_sources.pending_text` column, then cleared after indexing or permanent failure. The endpoint is local-development only because scope IDs are caller supplied and authentication/authorization are not implemented. It is not a binary upload endpoint and does not perform extraction itself.
+`POST /api/v1/knowledge/sources` accepts either extracted text or a base64-encoded file and submits `knowledge.ingest` through the PostgreSQL job/outbox contract. The task payload contains only source/scope identifiers. Text or original bytes are staged temporarily in `pending_text` / `pending_content`; the worker runs the existing bounded `extract_file` parser for file submissions, chunks the extracted text, then clears staged content after success or permanent failure. The endpoint is local-development only because scope IDs are caller supplied and authentication/authorization are not implemented. It is not a production object-storage upload workflow.
 
-The migration `0003_knowledge_ingestion_staging` adds the nullable staging column after A3's background-job migration. Run Alembic through head before using the endpoint or workers.
+The migration `0003_knowledge_ingestion_staging` adds nullable text and binary staging columns after A3's background-job migration. Run Alembic through head before using the endpoint or workers.
 
 ## Upload boundary
 

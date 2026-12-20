@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import get_session
+from app.db import SessionLocal, get_session
 from app.models import Conversation, Message
 from app.providers.openai_compatible import OpenAICompatibleProvider
 from app.schemas import ConversationCreate, ConversationOut, MessageCreate, MessageOut
@@ -42,13 +42,16 @@ async def list_messages(conversation_id: UUID, session: AsyncSession = Depends(g
 
 
 @router.post("/{conversation_id}/chat")
-async def chat(conversation_id: UUID, payload: MessageCreate, session: AsyncSession = Depends(get_session)):
+async def chat(
+    conversation_id: UUID,
+    payload: MessageCreate,
+    session: AsyncSession = Depends(get_session),
+):
     conversation = await session.get(Conversation, conversation_id)
     if conversation is None:
         raise HTTPException(404, "Conversation not found")
 
-    user_message = Message(conversation_id=conversation_id, role="user", content=payload.content)
-    session.add(user_message)
+    session.add(Message(conversation_id=conversation_id, role="user", content=payload.content))
     await session.commit()
 
     result = await session.scalars(
@@ -62,28 +65,26 @@ async def chat(conversation_id: UUID, payload: MessageCreate, session: AsyncSess
         try:
             async for token in provider.stream(history):
                 answer.append(token)
-                yield f"data: {json.dumps({'type': 'delta', 'content': token}, ensure_ascii=False)}\n\n"
-            assistant_message = Message(
-                conversation_id=conversation_id, role="assistant", content="".join(answer)
-            )
-            async with session.bind.connect() if False else _null_context():
-                pass
-            # Persist through a fresh session so the stream does not hold a request transaction.
-            from app.db import SessionLocal
+                event = {"type": "delta", "content": token}
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\\n\\n"
+
             async with SessionLocal() as write_session:
-                write_session.add(assistant_message)
+                write_session.add(
+                    Message(
+                        conversation_id=conversation_id,
+                        role="assistant",
+                        content="".join(answer),
+                    )
+                )
                 await write_session.commit()
-            yield 'data: {"type":"done"}\n\n'
+            yield 'data: {"type":"done"}\\n\\n'
         except Exception as exc:
             detail = str(exc) if isinstance(exc, RuntimeError) else "The model provider request failed."
-            yield f"data: {json.dumps({'type': 'error', 'message': detail}, ensure_ascii=False)}\n\n"
+            event = {"type": "error", "message": detail}
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\\n\\n"
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
-
-
-class _null_context:
-    async def __aenter__(self):
-        return None
-
-    async def __aexit__(self, *args):
-        return False
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

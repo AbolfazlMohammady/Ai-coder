@@ -1,7 +1,9 @@
 """Celery execution wrapper; A5 owns and registers the Knowledge handler."""
 import asyncio
 import importlib
+import json
 import logging
+import re
 from datetime import UTC, datetime
 from time import perf_counter
 from uuid import UUID
@@ -15,11 +17,17 @@ from app.jobs.registry import PermanentJobError, RetryableJobError, get_handler
 
 logger = logging.getLogger(__name__)
 TERMINAL = frozenset({"succeeded", "failed", "expired"})
+ERROR_CODE_RE = re.compile(r"^[a-z0-9_]{1,80}$")
+MAX_RESULT_BYTES = 16 * 1024
+
+def safe_error_code(value: str) -> str:
+    return value if ERROR_CODE_RE.fullmatch(value) else "handler_error"
 
 async def _run_job(job_id: UUID) -> str:
     async with SessionLocal() as session:
         async with session.begin():
-            job = await session.scalar(select(BackgroundJob).where(BackgroundJob.id == job_id).with_for_update())
+            job = await session.scalar(select(BackgroundJob).where(
+                BackgroundJob.id == job_id).with_for_update())
             if job is None or job.status in TERMINAL:
                 return "ignored"
             now = datetime.now(UTC)
@@ -47,13 +55,25 @@ async def _run_job(job_id: UUID) -> str:
         logger.warning("Background handler failed (%s)", type(exc).__name__)
         raise RetryableJobError("handler_unexpected_error") from exc
 
+    if result is None:
+        result = {}
+    if not isinstance(result, dict):
+        raise PermanentJobError("invalid_handler_result")
+    try:
+        encoded = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    except (TypeError, ValueError) as exc:
+        raise PermanentJobError("invalid_handler_result") from exc
+    if len(encoded.encode("utf-8")) > MAX_RESULT_BYTES:
+        raise PermanentJobError("result_too_large")
+
     async with SessionLocal() as session:
         async with session.begin():
-            job = await session.scalar(select(BackgroundJob).where(BackgroundJob.id == job_id).with_for_update())
+            job = await session.scalar(select(BackgroundJob).where(
+                BackgroundJob.id == job_id).with_for_update())
             if job is None or job.status in TERMINAL:
                 return "ignored"
             job.status = "succeeded"
-            job.result = result if isinstance(result, dict) else {}
+            job.result = result
             job.error_code = job.error_message = None
             job.completed_at = job.updated_at = datetime.now(UTC)
     return "succeeded"
@@ -61,7 +81,8 @@ async def _run_job(job_id: UUID) -> str:
 async def _mark_retrying(job_id: UUID, code: str) -> None:
     async with SessionLocal() as session:
         async with session.begin():
-            job = await session.scalar(select(BackgroundJob).where(BackgroundJob.id == job_id).with_for_update())
+            job = await session.scalar(select(BackgroundJob).where(
+                BackgroundJob.id == job_id).with_for_update())
             if job is None or job.status in TERMINAL:
                 return
             if job.attempts >= job.max_attempts:
@@ -69,17 +90,18 @@ async def _mark_retrying(job_id: UUID, code: str) -> None:
                 job.error_message = "The background job exhausted its retry budget."
                 job.completed_at = datetime.now(UTC)
             else:
-                job.status, job.error_code = "retrying", code[:80]
+                job.status, job.error_code = "retrying", safe_error_code(code)
                 job.error_message = "A temporary error occurred; the job will be retried."
             job.updated_at = datetime.now(UTC)
 
 async def _mark_failed(job_id: UUID, code: str, message: str) -> None:
     async with SessionLocal() as session:
         async with session.begin():
-            job = await session.scalar(select(BackgroundJob).where(BackgroundJob.id == job_id).with_for_update())
+            job = await session.scalar(select(BackgroundJob).where(
+                BackgroundJob.id == job_id).with_for_update())
             if job is None or job.status in TERMINAL:
                 return
-            job.status, job.error_code = "failed", code[:80]
+            job.status, job.error_code = "failed", safe_error_code(code)
             job.error_message = message[:500]
             job.completed_at = job.updated_at = datetime.now(UTC)
 
@@ -88,21 +110,18 @@ async def _mark_failed(job_id: UUID, code: str, message: str) -> None:
 def execute_job(self: Task, job_id: str) -> None:
     started = perf_counter()
     task_name = "knowledge.ingest"
-    outcome, error_code = "failed", "worker_error"
+    outcome = "failed"
     try:
         outcome = asyncio.run(_run_job(UUID(job_id)))
-        error_code = "none"
     except RetryableJobError as exc:
-        error_code = exc.code[:80]
-        asyncio.run(_mark_retrying(UUID(job_id), error_code))
+        asyncio.run(_mark_retrying(UUID(job_id), exc.code))
         outcome = "retrying"
         raise self.retry(exc=exc, countdown=min(60, 2 ** self.request.retries + self.request.retries))
     except PermanentJobError as exc:
-        error_code = exc.code[:80]
         asyncio.run(_mark_failed(UUID(job_id), exc.code, exc.public_message))
     except Exception:
         logger.exception("Background job wrapper failed.")
         asyncio.run(_mark_failed(UUID(job_id), "worker_error", "The background job failed."))
     finally:
-        BACKGROUND_JOB_OUTCOMES.labels(task_name, outcome, error_code).inc()
+        BACKGROUND_JOB_OUTCOMES.labels(task_name, outcome).inc()
         BACKGROUND_JOB_DURATION.labels(task_name).observe(perf_counter() - started)

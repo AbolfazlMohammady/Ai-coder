@@ -2,8 +2,8 @@
 
 **Role:** FastAPI domain modules, durable task execution, model gateway and tool orchestration  
 **Previous milestone:** Runtime/tool/MCP/skills/memory architecture docs delivered.  
-**Current cycle:** CYCLE-02 — Persistence + Durable Agent Vertical Slice  
-**Status:** IMPLEMENTED_UNVERIFIED — runtime fixes committed; PostgreSQL/Windows validation remains BLOCKED
+**Current cycle:** CYCLE-03 — Durable Background Job Infrastructure  
+**Status:** IMPLEMENTED_UNVERIFIED — CYCLE-03 outbox/Celery source committed; Redis/PostgreSQL runtime validation remains BLOCKED
 
 ## Implemented source scope
 

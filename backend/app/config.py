@@ -34,6 +34,24 @@ class Settings(BaseSettings):
     background_dispatcher_enabled: bool = False
     outbox_poll_seconds: float = Field(default=1.0, gt=0, le=60)
 
+    @field_validator("celery_broker_url")
+    @classmethod
+    def validate_celery_broker_url(cls, value: str) -> str:
+        parsed = urlparse(value)
+        if parsed.scheme not in {"redis", "rediss"} or not parsed.hostname:
+            raise ValueError("CELERY_BROKER_URL must be a Redis URL.")
+        hostname = parsed.hostname.rstrip(".").lower()
+        service_names = {"redis", "localhost"}
+        try:
+            address = ipaddress.ip_address(hostname)
+        except ValueError:
+            address = None
+        if hostname not in service_names and (
+            address is None or not (address.is_private or address.is_loopback or address.is_link_local)
+        ):
+            raise ValueError("CELERY_BROKER_URL must target a private Redis service.")
+        return value
+
     @field_validator("llm_base_url")
     @classmethod
     def validate_local_url(cls, value: str) -> str:

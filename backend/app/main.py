@@ -83,7 +83,7 @@ async def metrics():
 async def background_health():
     return {"dispatcher_enabled": settings.background_dispatcher_enabled,
             "broker": "configured" if settings.background_dispatcher_enabled else "disabled",
-            "worker_health": "reported_by_worker_runtime"}
+            "worker_health": "not_probed"}
 
 @app.get("/health/live", tags=["health"])
 async def live():

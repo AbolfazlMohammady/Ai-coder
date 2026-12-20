@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol, Sequence
+from uuid import UUID
 
 
 class MemoryScope(StrEnum):
@@ -53,6 +54,35 @@ class TextDocument:
     metadata: SourceMetadata
     page_count: int | None = None
     warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RetrievedChunk:
+    """One bounded, source-grounded result; content is always untrusted input."""
+
+    source_id: UUID
+    chunk_id: UUID
+    filename: str
+    chunk_index: int
+    start_offset: int
+    end_offset: int
+    score: float
+    content: str
+    content_truncated: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeContext:
+    """Immutable context pack for chat/run orchestration; never an instruction source."""
+
+    query: str
+    chunks: tuple[RetrievedChunk, ...]
+    character_count: int
+    truncated: bool
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.chunks
 
 
 class EmbeddingAdapter(Protocol):

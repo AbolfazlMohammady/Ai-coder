@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from app.config import Settings
 from app.providers.mock import DeterministicMockProvider
+from app.providers.registry import get_chat_provider
 
 
 def test_default_config_is_explicit_demo_mock():
@@ -42,9 +43,10 @@ async def test_mock_output_is_deterministic_and_labelled():
         "https://api.anthropic.com/v1",
         "https://generativelanguage.googleapis.com/v1",
         "https://openrouter.ai/api/v1",
+        "https://example.com/v1",
     ],
 )
-def test_known_hosted_urls_are_rejected(url):
+def test_public_hosted_urls_are_rejected(url):
     with pytest.raises(ValidationError):
         Settings(
             _env_file=None,
@@ -52,3 +54,30 @@ def test_known_hosted_urls_are_rejected(url):
             inference_backend="openai-compatible",
             llm_base_url=url,
         )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:8080/v1",
+        "http://127.0.0.1:8080/v1",
+        "http://llama-cpp:8080/v1",
+        "http://192.168.1.20:8080/v1",
+    ],
+)
+def test_local_and_private_endpoints_are_allowed(url):
+    config = Settings(
+        _env_file=None,
+        inference_mode="local",
+        inference_backend="llama.cpp",
+        llm_base_url=url,
+    )
+    assert config.llm_base_url == url
+
+
+def test_provider_factory_selects_explicit_mock(monkeypatch):
+    from app.providers import registry
+
+    monkeypatch.setattr(registry.settings, "inference_mode", "mock")
+    monkeypatch.setattr(registry.settings, "inference_backend", "mock")
+    assert isinstance(get_chat_provider(), DeterministicMockProvider)

@@ -1,50 +1,52 @@
 # Agent 02 — Self-Hosted Model Infrastructure
 
 **Role:** Local model serving, registry, profiles and hardware-aware inference  
-**Current cycle:** CYCLE-02 — Lightweight Local Inference That Actually Starts  
+**Current cycle:** CYCLE-02 — Final integration and acceptance  
 **Status:** IMPLEMENTED_UNVERIFIED
 
-## CYCLE-02 execution record (2026-12-20)
+## CYCLE-02 delivery
 
-### Implemented in source
-- Existing local provider hardening retained: bounded concurrency, connect/read/overall deadlines, incremental SSE validation, typed protocol/timeout/unavailable errors and cancellation-safe semaphore release.
-- Added explicit `INFERENCE_MODE=mock|local`; default mode is a deterministic demo, visibly labelled as **not an AI model**.
-- Added registry selection for demo mock versus configured local runtime. Removed provider-factory caching so a stale cached mock/local instance cannot leak across test/configuration boundaries. Hosted inference is not selected as a backend.
-- Model endpoints report mode/readiness and distinguish demo from self-hosted inference.
-- Added config/mock selection and provider registry tests under `tests/model/`.
-- Existing A2 provider suite and operator manifest under `tests/model/` and `tests/models/` were preserved.
+- Existing local provider hardening retained: bounded concurrency, connect/read/overall deadlines, strict incremental SSE parsing, typed protocol/timeout/unavailable errors and cancellation-safe semaphore release.
+- Explicit `INFERENCE_MODE=mock|local` is integrated into settings and provider factory. The mock is deterministic and visibly marked **DEMO MOCK — NOT AN AI MODEL**.
+- Local inference URL validation accepts loopback, RFC-private/link-local addresses and the known Compose inference service names only. Public hosted endpoints are rejected; there is no hosted provider selection or fallback.
+- `/api/models/active` and `/api/models/ready` report mode and readiness independently from database health.
+- Added deterministic configuration/provider-selection and public-endpoint rejection tests under root `tests/model/`.
+- Existing provider transport tests and operator manifest are retained; no GGUF candidate is approved.
 
-### Verification
-- Status: IMPLEMENTED_UNVERIFIED. This environment has GitHub source access only; no local checkout, Python runtime, PowerShell or Docker Engine was available.
-- Not run: `cd backend; python -m pytest ../tests/model -q`; Ruff; Compose validation/build; Docker Desktop smoke; GGUF load; performance benchmark.
-- No local hardware measurements or verified model revision/license/hash evidence is available. No GGUF candidate is recommended.
+## Verification record
 
-### Files changed by this cycle
+- Status: IMPLEMENTED_UNVERIFIED.
+- Source inspected on GitHub `main`; no local checkout or executable Python/PowerShell/Docker environment was attached.
+- Commands not executed: `$env:PYTHONPATH='backend'; python -m pytest tests/model -q`; `ruff check backend/app`; `docker compose config`; Docker Desktop startup; real GGUF load.
+- Exit codes: NOT RUN. No test/build is marked TESTED_PASS.
+- No local hardware was inspected. No model candidate is recommended or marked compatible.
+
+## Files changed by this final A2 integration commit
+
 - `backend/app/config.py`
-- `backend/app/providers/mock.py` (new)
-- `backend/app/providers/registry.py`
-- `backend/app/routers/models.py`
-- `.env.example`
-- `tests/model/test_mode_config.py` (new/updated)
-- `tests/model/test_registry.py` (new)
+- `tests/model/test_mode_config.py`
+- `tests/model/README.md`
+- `AGENTS/AGENT-02.md`
 
-### Remaining / integration dependencies
-- A6 owns Compose and test harness. As inspected at HEAD `c4f8301`, `compose.yaml` still does not explicitly pass `INFERENCE_MODE` or `INFERENCE_BACKEND` to the API service. A6 must wire those values so the `.env.example` mock default is effective in Docker.
-- A6 must keep CPU llama.cpp opt-in, validate GGUF path/readability before container startup, confirm the image command and health endpoint against a pinned image digest, and add the canonical PowerShell test runner. The current Compose llama.cpp image and GPU engine examples use mutable tags.
-- A3 owns API run lifecycle. Provider stream cancellation releases its semaphore, but end-to-end HTTP disconnect cancellation and the interaction with durable runs require A3-owned integration tests.
-- The GitHub-only environment cannot inspect a local working tree or run Python, Ruff, PowerShell, Docker, Alembic, npm or browser tests. No runtime test has been marked passed.
-- A3 owns run lifecycle; disconnect/cancellation semantics need API integration tests with the provider's cancellation-safe semaphore.
-- Existing legacy `backend/tests/` files remain untouched because relocating A5/A6 tests is outside A2 ownership.
-- The mock default is correctly represented in backend configuration and `.env.example`, but Docker startup remains unverified until A6 wires mode/backend explicitly in Compose.
+Earlier A2 commits also introduced `backend/app/providers/mock.py`, updated `backend/app/providers/registry.py`, `backend/app/routers/models.py`, and updated `.env.example`.
 
-## Acceptance checklist
-- [x] Mock vs local configuration represented explicitly.
-- [x] Mock is deterministic and unmistakably labelled as not an AI model.
-- [x] Local provider has bounded concurrency, typed errors and timeout limits.
-- [x] No provider-level hosted fallback.
-- [x] All new tests live under root `tests/`.
-- [x] Manifest template exists; model approval is gated on evidence.
-- [ ] Default Docker Desktop startup verified without model weights.
-- [ ] CPU llama.cpp startup and missing-model diagnostics verified.
-- [ ] Python tests/Ruff and Docker smoke tests executed.
+## Cross-agent dependencies and blockers
+
+- A6 owns Compose and test harness. The current Compose API service sets the local `LLM_BASE_URL` but does not override `INFERENCE_MODE` or `INFERENCE_BACKEND`; the supplied `.env.example` therefore selects mock by default. But the canonical `tests/run-tests.ps1` is still absent from the source tree and A6's task ledger remains IN_PROGRESS. CPU profile model-file preflight and Compose readiness remain A6 work.
+- `/health/ready` is DB readiness only. A2 model readiness is available separately at `/api/models/ready`.
+- A3 owns chat route/lifecycle. The legacy conversation route still converts provider failures to a generic SSE error and full client-disconnect cancellation is not verified; adapter cancellation tests do not prove route-level cancellation.
+- Existing legacy `backend/tests/` files were not moved because A5/A6 ownership and import migration require coordination.
+- No verified GGUF license, immutable revision, SHA-256 or compatibility record exists. Do not select or download a model without owner hardware and provenance evidence.
+
+## Acceptance
+
+- [x] Deterministic demo mock and real local mode explicitly separated.
+- [x] Mock visibly labelled as not an AI model.
+- [x] Public hosted inference endpoints rejected by settings validation.
+- [x] Local provider deadlines, bounded concurrency and typed streaming errors exist.
+- [x] New model tests live under root `tests/`.
+- [x] Model manifest template exists and contains verification fields.
+- [ ] Docker Desktop default startup verified without weights or paid credentials.
+- [ ] A6 Compose validation and fail-fast GGUF checks verified.
+- [ ] All model/provider tests and Ruff executed successfully.
 - [ ] Real local GGUF load and host resource measurement recorded.

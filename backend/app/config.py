@@ -1,4 +1,5 @@
 from functools import lru_cache
+import ipaddress
 from typing import Literal
 from urllib.parse import urlparse
 
@@ -33,15 +34,23 @@ class Settings(BaseSettings):
     @classmethod
     def validate_local_url(cls, value: str) -> str:
         parsed = urlparse(value)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             raise ValueError("LLM_BASE_URL must be an absolute HTTP(S) URL.")
-        host = (parsed.hostname or "").lower()
-        hosted_hosts = {
-            "api.openai.com", "api.anthropic.com",
-            "generativelanguage.googleapis.com", "openrouter.ai",
-        }
-        if host in hosted_hosts:
-            raise ValueError("Hosted inference endpoints are not allowed. Configure a self-hosted endpoint.")
+        hostname = parsed.hostname.rstrip(".").lower()
+        service_names = {"llama-cpp", "vllm", "sglang", "ollama", "localhost"}
+        try:
+            address = ipaddress.ip_address(hostname)
+        except ValueError:
+            address = None
+        if hostname not in service_names and (
+            address is None or not (
+                address.is_private or address.is_loopback or address.is_link_local
+            )
+        ):
+            raise ValueError(
+                "LLM_BASE_URL must target localhost, a private-network host, or a configured "
+                "internal inference service. Public hosted endpoints are disabled."
+            )
         return value.rstrip("/")
 
     @model_validator(mode="after")

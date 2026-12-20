@@ -87,6 +87,7 @@ async def enqueue_text_ingestion(
         source.parser_status = "processing"
         source.parser_error = None
         source.pending_text = text
+        source.pending_content = None
         if metadata:
             source.source_metadata = {**(source.source_metadata or {}), **metadata}
         await session.flush()

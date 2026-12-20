@@ -13,6 +13,7 @@ from app.providers.metrics import (
     INFERENCE_DURATION,
     INFERENCE_REQUESTS,
     INFERENCE_TIME_TO_FIRST_TOKEN,
+    normalize_backend,
 )
 
 
@@ -145,19 +146,25 @@ class OpenAICompatibleProvider:
                 service_available=True,
             )
 
-        available_models = [
-            entry["id"]
-            for entry in entries
-            if isinstance(entry, dict)
-            and isinstance(entry.get("id"), str)
-            and entry["id"].strip()
-        ][:32]
-        model_loaded = configured_model in available_models
+        model_ids = sorted(
+            {
+                entry["id"].strip()
+                for entry in entries
+                if isinstance(entry, dict)
+                and isinstance(entry.get("id"), str)
+                and entry["id"].strip()
+            }
+        )
+        model_loaded = configured_model in model_ids
+        visible_models = model_ids[:32]
+        if model_loaded and configured_model not in visible_models:
+            visible_models[-1] = configured_model
+            visible_models.sort()
         actual_model = (
             configured_model
             if model_loaded
-            else available_models[0]
-            if len(available_models) == 1
+            else model_ids[0]
+            if len(model_ids) == 1
             else None
         )
         error_code = None if model_loaded else "configured_model_not_loaded"
@@ -168,13 +175,13 @@ class OpenAICompatibleProvider:
         )
         return ProviderHealth(
             mode="local",
-            backend=settings.inference_backend,
+            backend=normalize_backend(settings.inference_backend),
             provider_available=True,
             inference_service_available=True,
             model_loaded=model_loaded,
             configured_model=configured_model,
             actual_model=actual_model,
-            available_models=available_models,
+            available_models=visible_models,
             error_code=error_code,
             message=message,
         )
@@ -189,7 +196,7 @@ class OpenAICompatibleProvider:
     ) -> ProviderHealth:
         return ProviderHealth(
             mode="local",
-            backend=settings.inference_backend,
+            backend=normalize_backend(settings.inference_backend),
             provider_available=False,
             inference_service_available=service_available,
             model_loaded=False,
@@ -222,6 +229,7 @@ class OpenAICompatibleProvider:
         if generation.stop:
             payload["stop"] = generation.stop
 
+        backend = normalize_backend(settings.inference_backend)
         started = perf_counter()
         first_token = False
         outcome = "success"
@@ -234,7 +242,7 @@ class OpenAICompatibleProvider:
                         async for piece in self._stream_request(payload):
                             if not first_token:
                                 INFERENCE_TIME_TO_FIRST_TOKEN.labels(
-                                    mode="local", backend=settings.inference_backend
+                                    mode="local", backend=backend
                                 ).observe(perf_counter() - started)
                                 first_token = True
                             yield piece
@@ -279,12 +287,12 @@ class OpenAICompatibleProvider:
         finally:
             INFERENCE_REQUESTS.labels(
                 mode="local",
-                backend=settings.inference_backend,
+                backend=backend,
                 outcome=outcome,
                 error_code=error_code,
             ).inc()
             INFERENCE_DURATION.labels(
-                mode="local", backend=settings.inference_backend
+                mode="local", backend=backend
             ).observe(perf_counter() - started)
 
     async def _stream_request(self, payload: dict[str, Any]) -> AsyncIterator[str]:

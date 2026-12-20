@@ -96,6 +96,16 @@ def _unexpected_error_event() -> str:
     )
 
 
+def _persistence_error_event() -> str:
+    return _sse_event(
+        {
+            "type": "error",
+            "code": "conversation_persistence_error",
+            "message": "The response was generated but could not be saved to conversation history. Check database readiness before retrying.",
+        }
+    )
+
+
 def _empty_response_error_event() -> str:
     return _sse_event(
         {
@@ -153,32 +163,39 @@ async def chat(
 
     async def event_stream() -> AsyncIterator[str]:
         answer: list[str] = []
-        provider_stream = provider.stream(history)
         try:
+            provider_stream = provider.stream(history)
             # Explicitly close the provider iterator on normal completion, upstream
             # failure or StreamingResponse cancellation after a client disconnect.
             async with aclosing(provider_stream) as stream:
                 async for token in stream:
                     answer.append(token)
                     yield _sse_event({"type": "delta", "content": token})
+        except ProviderError as exc:
+            yield _provider_error_event(exc)
+            return
+        except Exception:
+            # Never serialize arbitrary exception text into a client-visible event.
+            yield _unexpected_error_event()
+            return
 
-            # An empty stream is not a successful assistant turn (and may indicate
-            # an unsupported tool-call-only response).
-            if not answer:
-                yield _empty_response_error_event()
-                return
+        # An empty stream is not a successful assistant turn (and may indicate
+        # an unsupported tool-call-only response).
+        if not answer:
+            yield _empty_response_error_event()
+            return
 
+        try:
             async with SessionLocal() as write_session:
                 write_session.add(
                     Message(conversation_id=conversation_id, role="assistant", content="".join(answer))
                 )
                 await write_session.commit()
-            yield _sse_event({"type": "done"})
-        except ProviderError as exc:
-            yield _provider_error_event(exc)
         except Exception:
-            # Never serialize arbitrary exception text into a client-visible event.
-            yield _unexpected_error_event()
+            yield _persistence_error_event()
+            return
+
+        yield _sse_event({"type": "done"})
         # asyncio.CancelledError is intentionally not caught: ASGI cancellation
         # propagates to the provider and aclosing releases its HTTP/SSE resources.
 

@@ -148,7 +148,7 @@ No files deleted. No frontend or Compose files changed.
 2. Explicitly close the provider async iterator when the response completes, fails or the client disconnects.
 3. Normalize known provider failure codes to a bounded public error vocabulary and safe actionable messages. Never echo provider exception text, URLs, credentials or internal diagnostics.
 4. Persist the assistant message only after a non-empty provider stream completes successfully. A partial, interrupted, empty or failed stream must not become a completed assistant message.
-5. Add deterministic route-level tests using fake providers and fake sessions for success, partial failure, error normalization and disconnect cleanup.
+5. Add deterministic route-level tests using fake providers and fake sessions for success, partial failure, error normalization, disconnect cleanup, empty output and persistence failure.
 6. Keep AgentRun on its PostgreSQL lease/event/replay/cancel lifecycle; Celery remains reserved for Knowledge background jobs.
 
 ## Ownership and handoffs

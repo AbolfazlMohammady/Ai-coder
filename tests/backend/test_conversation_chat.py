@@ -231,3 +231,30 @@ async def test_empty_provider_stream_is_not_saved_as_completed_answer(monkeypatc
     assert write_session.added == []
     assert write_session.commits == 0
     assert provider.closed
+
+
+@pytest.mark.asyncio
+async def test_chat_reports_persistence_failure_without_emitting_done(monkeypatch):
+    request_session = FakeRequestSession()
+    write_session = FakeWriteSession()
+    provider = FakeProvider(tokens=["generated answer"])
+
+    async def failed_commit():
+        raise RuntimeError("database connection details must not be exposed")
+
+    write_session.commit = failed_commit
+    monkeypatch.setattr(conversations, "SessionLocal", lambda: write_session)
+    monkeypatch.setattr(conversations, "get_chat_provider", lambda: provider)
+
+    response = await conversations.chat(
+        uuid4(),
+        MessageCreate(content="question"),
+        request_session,
+    )
+    body = await collect(response)
+
+    assert '"code": "conversation_persistence_error"' in body
+    assert "database connection details" not in body
+    assert '"type": "done"' not in body
+    assert write_session.added[0].role == "assistant"
+    assert provider.closed

@@ -1,7 +1,7 @@
 /* CYCLE-02 frontend polish. Import after styles.css in main.tsx. */
 .history-state {
   margin: 4px 9px 8px;
-  color: #898a80;
+  color: var(--muted);
   font-size: 10px;
 }
 .history-error {
@@ -9,7 +9,7 @@
   align-items: flex-start;
   gap: 7px;
   margin: 4px 8px 8px;
-  color: #984b43;
+  color: var(--danger);
   font-size: 10px;
   line-height: 1.5;
 }
@@ -17,7 +17,7 @@
 .history-error button,
 .text-action {
   padding: 2px 5px;
-  color: #696a60;
+  color: var(--muted);
   background: transparent;
   border: 0;
   border-radius: 4px;
@@ -26,7 +26,7 @@
   text-underline-offset: 2px;
 }
 .history-error button:hover,
-.text-action:hover { background: #efefea; color: #303128; }
+.text-action:hover { background: var(--border); color: var(--selected-text); }
 .connection-banner {
   display: flex;
   align-items: center;
@@ -34,9 +34,9 @@
   width: min(790px, 100%);
   margin: 0 auto 15px;
   padding: 10px 12px;
-  color: #8d4b44;
-  background: #fbf3f1;
-  border: 1px solid #f0dedb;
+  color: var(--danger-text);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
   border-radius: 8px;
   font-size: 11px;
   line-height: 1.45;
@@ -45,42 +45,42 @@
 .connection-banner button {
   flex: 0 0 auto;
   padding: 5px 8px;
-  color: #6a514d;
-  background: #fff;
-  border: 1px solid #ead8d5;
+  color: var(--danger-text);
+  background: var(--surface);
+  border: 1px solid var(--danger-border);
   border-radius: 6px;
   font-size: 10px;
 }
-.connection-banner button:hover { background: #f7e9e6; }
+.connection-banner button:hover { background: var(--danger-bg); }
 .conversation-loading {
   align-self: flex-start;
   width: min(760px, 100%);
   margin: 36px auto;
-  color: #898a80;
+  color: var(--muted);
   font-size: 12px;
   text-align: center;
 }
 .stream-state {
   margin: -14px 0 22px 43px;
-  color: #999a90;
+  color: var(--subtle);
   font-size: 10px;
 }
 .empty-response {
   margin: -12px 0 22px 43px;
-  color: #8a6c45;
+  color: var(--warning);
   font-size: 11px;
   line-height: 1.55;
 }
 .model-popover .text-action {
   margin-top: 8px;
   padding: 5px 2px;
-  color: #66675d;
+  color: var(--text-secondary);
   text-align: left;
 }
 .model-popover .text-action:focus-visible,
 .connection-banner button:focus-visible,
 .history-error button:focus-visible {
-  outline: 2px solid #83866f;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -101,9 +101,9 @@
 .demo-model-notice {
   margin: 0 0 8px;
   padding: 8px 9px;
-  color: #765d37;
-  background: #f8f3e8;
-  border: 1px solid #eee3cc;
+  color: var(--warning-text);
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
   border-radius: 6px;
   font-size: 10px;
   line-height: 1.5;

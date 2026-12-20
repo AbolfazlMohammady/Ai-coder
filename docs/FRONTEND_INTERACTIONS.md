@@ -1,6 +1,6 @@
 # Frontend Interactions
 
-**Status:** CYCLE-02 behavior contract; browser verification pending.  
+**Status:** CYCLE-03 interaction contract; browser verification pending.  
 **Backend source of truth:** current FastAPI API only.
 
 ## Implemented in the CYCLE-02 source patch
@@ -23,13 +23,13 @@
 | Capability | UI treatment | Reason |
 |---|---|---|
 | Stop/cancel chat generation | No Stop button | The current chat stream is request-bound; the separate durable AgentRun/cancel API is not wired to this chat UI |
-| File/image/voice input | Attach affordance disabled | No upload or audio contract |
-| Projects | Disabled / planned | No project endpoints |
-| Agent mode / activity timeline / approvals | Planned label only | Durable AgentRun APIs exist separately, but this frontend does not consume them yet |
+| File/image/voice input | No upload control is rendered | No upload or audio contract |
+| Projects | Removed from primary navigation | No project endpoints |
+| Agent mode / activity timeline / approvals | Not rendered as an active mode | Durable AgentRun APIs exist separately, but this frontend does not consume them yet |
 | Model switching / reasoning effort | Active profile is informational | No model catalog/selection or reasoning-effort endpoint |
-| Skills / tools / MCP | Disabled / planned | No registry/connection/permission endpoints |
-| Settings | Disabled / planned | No user settings/authentication API |
-| Dark theme | Not presented as an active setting | No theme preference API or implemented theme toggle |
+| Skills / tools / MCP | Removed from primary navigation | No registry/connection/permission endpoints |
+| Settings | No generic settings destination; appearance is in the top bar | No user settings/authentication API; theme is browser-local |
+| Dark theme | Light, Dark and System picker in the top bar; persisted locally | Theme preference is UI-local and does not require a backend endpoint |
 
 ## Stream correctness details
 
@@ -49,3 +49,13 @@
 - Verify focus order, focus-visible outlines, modal labeling, drawer close behavior, reduced motion and 320px/390px/1440px viewports.
 
 A manual browser review is still required; automated static tests do not establish pixel-perfect layout or actual backend integration.
+
+
+## CYCLE-03 theme and affordance behavior
+
+- Appearance picker is a native button with an accessible label, expanded state, three named choices and `aria-pressed` state.
+- Light and Dark apply explicit palettes; System tracks the operating-system color scheme and updates while selected.
+- Preference is persisted using the `ai-coder-theme` localStorage key. If storage is unavailable or invalid, System is used without breaking rendering.
+- Initial HTML applies the saved/system theme before React mounts to prevent a visible theme flash.
+- Projects and Skills/MCP were removed from the primary navigation. Attach and Agent Mode placeholder controls were removed from the composer. The chat UI still does not expose a Stop control because the current stream is request-bound.
+- The Send action remains disabled only while its required conditions are unmet (empty prompt, active send, unavailable API or unhealthy inference profile); its tooltip describes the readiness issue.

@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowUp, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Code2,
-  FolderKanban, Menu, MessageSquare, MoreHorizontal, Plus, Search,
-  Settings2, ShieldCheck, Sparkles, SquarePen, WandSparkles, X, Zap
+  ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Code2,
+  Menu, MessageSquare, Monitor, Moon, Search, ShieldCheck, Sparkles,
+  SquarePen, Sun, X, Zap
 } from "lucide-react";
 import { useChatWorkspace } from "./hooks/useChatWorkspace";
+import { useThemePreference } from "./hooks/useThemePreference";
+
+const THEME_OPTIONS = [
+  { value: "light", label: "Light", Icon: Sun },
+  { value: "dark", label: "Dark", Icon: Moon },
+  { value: "system", label: "System", Icon: Monitor }
+] as const;
 
 function formatModelName(model?: string) {
   if (!model) return "Model unavailable";
@@ -13,6 +20,11 @@ function formatModelName(model?: string) {
 
 export default function App() {
   const workspace = useChatWorkspace();
+  const {
+    preference: themePreference,
+    activeTheme,
+    setPreference: setThemePreference
+  } = useThemePreference();
   const {
     conversations, activeId, messages, model, apiState,
     isLoadingHistory, isOpeningConversation, isSending,
@@ -26,6 +38,8 @@ export default function App() {
   const [showSearch, setShowSearch] = useState(false);
   const [search, setSearch] = useState("");
   const [showModelInfo, setShowModelInfo] = useState(false);
+  const [showThemeMenu, setShowThemeMenu] = useState(false);
+  const themeMenuRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -45,6 +59,7 @@ export default function App() {
     : apiState === "connected"
       ? "API connected"
       : "API unavailable";
+  const shortcutLabel = navigator.platform.toLowerCase().includes("mac") ? "⌘ K" : "Ctrl K";
 
   async function handleCreateConversation() {
     try {
@@ -85,11 +100,21 @@ export default function App() {
       if (event.key === "Escape") {
         setShowSearch(false);
         setShowModelInfo(false);
+        setShowThemeMenu(false);
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!showThemeMenu) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!themeMenuRef.current?.contains(event.target as Node)) setShowThemeMenu(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [showThemeMenu]);
 
   return (
     <div className="app-shell">
@@ -106,21 +131,15 @@ export default function App() {
         </div>
 
         <button className="new-chat" onClick={() => void handleCreateConversation()}>
-          <SquarePen size={16} /><span>New chat</span><kbd>⌘ K</kbd>
+          <SquarePen size={16} /><span>New chat</span><kbd>{shortcutLabel}</kbd>
         </button>
         <button className="search-trigger" onClick={() => setShowSearch(true)}>
-          <Search size={15} /><span>Search conversations</span><kbd>⌘ K</kbd>
+          <Search size={15} /><span>Search conversations</span><kbd>{shortcutLabel}</kbd>
         </button>
 
         <div className="nav-section">
           <p className="nav-label">WORKSPACE</p>
-          <button className="nav-item active" aria-current="page"><MessageSquare size={16} /><span>Chats</span></button>
-          <button className="nav-item disabled-nav" disabled title="Projects are not available yet">
-            <FolderKanban size={16} /><span>Projects</span><span className="soon">Planned</span>
-          </button>
-          <button className="nav-item disabled-nav" disabled title="Skills and tools registry is not available yet">
-            <WandSparkles size={16} /><span>Skills & tools</span><span className="soon">Planned</span>
-          </button>
+          <div className="nav-item active" aria-current="page"><MessageSquare size={16} /><span>Chats</span></div>
         </div>
 
         <div className="history-section">
@@ -138,7 +157,6 @@ export default function App() {
                 key={conversation.id}
                 className={`history-item ${activeId === conversation.id ? "selected" : ""}`}
                 onClick={() => void handleOpenConversation(conversation.id)}
-                disabled={isOpeningConversation}
               >
                 <MessageSquare size={14} /><span>{conversation.title || "New conversation"}</span>
               </button>
@@ -151,13 +169,9 @@ export default function App() {
 
         <div className="sidebar-bottom">
           <div className="sidebar-footnote"><ShieldCheck size={14} /><span>Self-hosted workspace</span></div>
-          <button className="nav-item disabled-nav" disabled title="Settings are not implemented yet">
-            <Settings2 size={16} /><span>Settings</span><span className="soon">Planned</span>
-          </button>
           <div className="profile">
             <div className="avatar">A</div>
             <div className="profile-copy"><strong>AI-Coder</strong><small>Personal workspace</small></div>
-            <MoreHorizontal size={17} className="profile-more" />
           </div>
         </div>
       </aside>
@@ -222,6 +236,43 @@ export default function App() {
             </div>
           </div>
           <div className="topbar-right">
+            <div className="theme-control" ref={themeMenuRef}>
+              <button
+                type="button"
+                className="icon-button theme-toggle"
+                onClick={() => setShowThemeMenu((value) => !value)}
+                aria-label={`Change appearance. Current setting: ${themePreference}`}
+                aria-haspopup="true"
+                aria-expanded={showThemeMenu}
+                title={`Appearance: ${themePreference}`}
+              >
+                {themePreference === "system"
+                  ? <Monitor size={16} />
+                  : activeTheme === "dark" ? <Moon size={16} /> : <Sun size={16} />}
+              </button>
+              {showThemeMenu && (
+                <div className="theme-popover" aria-label="Theme preference">
+                  <p className="theme-popover-title">Appearance</p>
+                  <div className="theme-options" role="group" aria-label="Choose theme">
+                    {THEME_OPTIONS.map(({ value, label, Icon }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className="theme-option"
+                        onClick={() => {
+                          setThemePreference(value);
+                          setShowThemeMenu(false);
+                        }}
+                        aria-pressed={themePreference === value}
+                      >
+                        <span><Icon size={15} />{label}</span>
+                        {themePreference === value && <Check size={14} />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
             <span className={`connection-status ${apiState === "connected" ? "online" : "offline"}`}>
               <i />{apiStatusLabel}
             </span>
@@ -313,9 +364,7 @@ export default function App() {
             />
             <div className="composer-footer">
               <div className="composer-tools">
-                <button className="attachment-button" disabled title="File uploads are not implemented yet"><Plus size={17} /><span>Attach</span></button>
-                <span className="tool-divider" />
-                <span className="mode-indicator"><Sparkles size={13} /> Chat <span className="mode-note">· Agent mode planned</span></span>
+                <span className="mode-indicator"><Sparkles size={13} /> Chat</span>
               </div>
               <div className="composer-actions">
                 <span className="enter-hint">Enter to send · Shift + Enter for newline</span>

@@ -2,8 +2,8 @@
 
 **Role:** Product design, React UI and Figma design collaboration  
 **Previous milestone:** Chat interface redesign and frontend docs delivered.  
-**Current cycle:** CYCLE-02 — Final Integration & Acceptance  
-**Status:** IMPLEMENTED_UNVERIFIED (frontend source and unit/contract tests integrated; build and Windows/browser acceptance blocked by dependency/network access)
+**Current cycle:** CYCLE-03 — Product UX and Background Infrastructure  
+**Status:** IMPLEMENTED_UNVERIFIED (CYCLE-03 theme and interaction changes integrated; full build, browser and Windows acceptance remain unverified)
 
 ## Findings from CYCLE-02 review
 
@@ -84,3 +84,56 @@ A complete Git clone and npm dependency installation were unavailable in this ex
 - [ ] Confirm no regressions with the shared test harness when Agent 06 publishes it.
 
 **Git policy:** `main` only. No branch, PR, worktree, force-push, reset, or cleanup was performed. Integration source commit SHA: `05f0c7e74b7b6aaa89e3af5fd5537bb48648b746` (verified in `main` history). Agent 04 ledger follow-up commit SHA: `58576a2486cc5ecebc0a3bbb378f851c99a0f380` (verified in `main` history). Local `git status` remained unavailable because the clone failed at DNS resolution. The shared `AGENTS/STATUS.md` remains Agent 01-owned.
+
+
+---
+
+# CYCLE-03 — Product UX and theme delivery
+
+**Assignment:** Agent 04 only. Backend, Compose, worker, monitoring, knowledge processing and the shared status ledger remain outside this ownership boundary.
+
+## Implemented source changes
+
+- Added `light`, `dark`, and `system` appearance preferences with browser-local persistence.
+- Added a pre-React HTML theme bootstrap to avoid a first-render flash.
+- Added `useThemePreference`, including live operating-system preference updates while System is selected.
+- Added a keyboard-accessible appearance picker with explicit current selection.
+- Converted the existing light theme stylesheet to semantic CSS tokens and added dark token values for application canvas, sidebar, topbar, composer, messages, dialogs, model status, alerts, selection, borders, shadows and overlays.
+- Removed Projects and Skills/MCP from the primary navigation because no active frontend endpoints are available.
+- Removed the disabled Attach button and Agent Mode placeholder from the composer. No upload or unsupported agent functionality is claimed.
+- Replaced the platform-specific hardcoded `⌘ K` hint with a platform-aware Cmd/Ctrl label.
+- Preserved the existing deterministic mock label and current real API contracts. No backend, provider, npm dependency, Docker service or hosted API was added.
+
+## Changed paths
+
+- `frontend/src/App.tsx`
+- `frontend/src/styles.css`
+- `frontend/src/styles.cycle02.css`
+- `frontend/src/hooks/useThemePreference.ts` (new)
+- `frontend/src/theme-preference.mjs` (new)
+- `frontend/src/theme-preference.d.mts` (new)
+- `frontend/index.html`
+- `tests/frontend/frontend-contract.test.mjs`
+- `tests/frontend/theme-preference.test.mjs` (new)
+- `tests/frontend/README.md`
+- `docs/FRONTEND_ARCHITECTURE.md`
+- `docs/FRONTEND_INTERACTIONS.md`
+- `docs/DESIGN_SYSTEM.md`
+- `AGENTS/AGENT-04.md`
+
+## Verification evidence
+
+- `node --test tests/frontend/theme-preference.test.mjs`: 6 passed, 0 failed, exit code 0. Executed against the same pure `theme-preference.mjs` helper and test source added to the repository.
+- Full `npm run test`, TypeScript project check, Vite production build and browser viewports were not executed here. A full checkout is unavailable because the execution environment cannot resolve `github.com`; npm dependencies and browser automation are not installed.
+- Figma source was preserved. Figma MCP reported the Starter plan call limit; the connected plan seat is View, so no Figma layer was edited. No new Figma pages or components are claimed.
+- Canva account lookup returned no AI-Coder Brand Kit or existing AI-Coder design. No Canva artifact or asset was created.
+
+## Remaining Agent 04 acceptance
+
+- [ ] Run the complete frontend Node test suite from the repository root.
+- [ ] Run the full TypeScript/Vite production build in the complete checkout.
+- [ ] Review actual browser renders at 1440×960, 390×844 and 320×740, including theme persistence after reload and System changes.
+- [ ] Test click propagation, popover dismissal, keyboard focus and all visible controls in a real browser.
+- [ ] Revisit the Figma source only when the account has editable access and the MCP call limit allows it.
+
+**Status vocabulary:** `TESTED_PASS` applies only to the six theme-helper tests stated above. UI integration is `IMPLEMENTED_UNVERIFIED`; full build/browser acceptance remains `BLOCKED`.

@@ -54,3 +54,19 @@ The Figma foundation frame uses editable fills; the table records the intended t
 - Settings shell: https://www.figma.com/design/OS7Gw2dSN3pUfB3a0J5so6/AI-Coder-CYCLE-02-Product-Design?node-id=3-304
 
 The mobile-chat frame currently contains a clipped/duplicated header and an offset main content group. A corrective Figma edit was attempted but blocked when the Starter plan reached its MCP call limit. Do not treat that frame as approved until it is corrected and visually reviewed.
+
+
+## CYCLE-03 theme tokens
+
+The existing neutral visual direction is retained. Application surfaces use semantic CSS custom properties instead of independent light-only values.
+
+| Token family | Examples | Purpose |
+|---|---|---|
+| Surfaces | `--app-bg`, `--surface`, `--surface-soft`, `--surface-sidebar`, `--surface-elevated` | App canvas, controls, panels and navigation |
+| Text | `--text-strong`, `--text-primary`, `--text-secondary`, `--muted`, `--subtle` | Readable hierarchy |
+| Borders and focus | `--border`, `--border-strong`, `--border-hover`, `--focus-ring` | Separation and keyboard visibility |
+| Accent and selection | `--accent`, `--accent-foreground`, `--accent-soft`, `--selected-bg` | Primary actions and selected navigation |
+| Semantic status | `--success`, `--danger`, `--warning` and foreground/background/border variants | Health, error and demo notices |
+| Depth | `--shadow-xs`, `--shadow-card`, `--shadow-popover`, `--shadow-dialog`, `--overlay` | Theme-aware elevation and backdrops |
+
+The resolved theme uses `data-theme="light"` or `data-theme="dark"` on the document element. The stored preference may be `light`, `dark`, or `system`; System resolves against `prefers-color-scheme`. Theme selection is local to this browser profile.

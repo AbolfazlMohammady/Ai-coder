@@ -1,6 +1,6 @@
 # Frontend Architecture
 
-**Status:** CYCLE-02 frontend implementation prepared; build and browser verification remain unverified.  
+**Status:** CYCLE-03 theme and interaction work integrated; full build and browser verification remain unverified.  
 **Target:** Windows 11 + Docker Desktop, local-first, resource-conscious.  
 **Branch policy:** main only; Agent 04 CYCLE-02 integration was committed directly to `main` with owner authorization. No branch, PR, worktree or force-push was used.
 
@@ -79,3 +79,14 @@ The backend now exposes a separate durable AgentRun API under `/api/runs`, but t
 ## Verification status
 
 The Node unit/contract tests under `tests/frontend/` were executed in the patch workspace. The Vite/TypeScript build and browser checks were not run because a full local clone and dependency installation were unavailable in this environment. See `AGENTS/AGENT-04.md` for exact evidence and limitations.
+
+
+## CYCLE-03 appearance and interaction architecture
+
+- Theme preference is a UI-only setting with three explicit values: `light`, `dark`, and `system`.
+- `frontend/src/theme-preference.mjs` contains pure normalization, system resolution and storage-read helpers; it has no React or browser dependency and is covered by Node tests.
+- `frontend/src/hooks/useThemePreference.ts` owns the React preference, listens to `prefers-color-scheme` only while System is selected, persists the user selection in localStorage and applies the resolved theme to `document.documentElement`.
+- `frontend/index.html` runs a preference bootstrap before the React root is mounted to avoid a light-to-dark flash on reload.
+- `frontend/src/styles.css` is tokenized with semantic surface, text, border, accent, state, overlay and shadow variables; `[data-theme="dark"]` overrides those variables for every existing screen.
+- Theme preference is browser-local. It does not depend on authentication, user settings APIs, Redis, or a backend preference endpoint.
+- Unimplemented destinations (Projects, Skills/MCP, file uploads and Agent Mode) are not shown as clickable primary controls.

@@ -27,3 +27,16 @@ Start the existing local stack according to the root README and open `http://loc
 5. Local API: with the model profile not running, confirm no green connected state is presented and send is disabled. Start only the configured inference profile to test a real streamed answer.
 
 Capture screenshots manually in the browser or using the team's test harness. Do not mark the UI visually verified until the screenshots have actually been reviewed.
+
+
+## CYCLE-03 theme checks
+
+The theme helper tests run without React or browser dependencies:
+
+```powershell
+node --test tests/frontend/theme-preference.test.mjs
+```
+
+They cover supported preference values, invalid-value fallback, OS color-scheme resolution, persisted selection and unavailable browser storage.
+
+For the manual browser pass, test Light/Dark/System, refresh persistence, switching the OS preference while System is selected, focus/Escape dismissal of the appearance popover, dark-mode contrast and the same three viewports above. Automated helper tests do not establish rendered contrast or layout.

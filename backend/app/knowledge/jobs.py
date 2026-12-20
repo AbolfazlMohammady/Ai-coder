@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.jobs.contracts import JobSubmission
-from app.jobs.models import BackgroundJob
+from app.jobs.models import BackgroundJob, OutboxMessage
 from app.jobs.service import enqueue_job
 from app.knowledge.models import KnowledgeSource
 from app.knowledge.service import _validate_source
@@ -75,4 +76,28 @@ async def enqueue_text_ingestion(
         idempotency_key=ingestion_idempotency_key(scope=scope, sha256=sha256),
     )
     job = await enqueue_job(session, request)
+    # A new explicit submission may recover a terminal failed/expired job. Keep
+    # the durable job ID and idempotency key, but re-arm its outbox delivery.
+    if job.status in {"failed", "expired"}:
+        now = datetime.now(UTC)
+        job.status = "queued"
+        job.attempts = 0
+        job.available_at = now
+        job.started_at = None
+        job.completed_at = None
+        job.result = None
+        job.error_code = None
+        job.error_message = None
+        job.updated_at = now
+        outbox = await session.scalar(
+            select(OutboxMessage).where(OutboxMessage.job_id == job.id).with_for_update()
+        )
+        if outbox is None:
+            session.add(OutboxMessage(job_id=job.id, available_at=now))
+        else:
+            outbox.available_at = now
+            outbox.locked_until = None
+            outbox.published_at = None
+            outbox.last_error_code = None
+        await session.flush()
     return source, job

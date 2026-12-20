@@ -170,6 +170,19 @@ async def test_local_health_failures_are_normalized(
 
 
 @pytest.mark.asyncio
+async def test_health_reports_runtime_reachability_separately_from_adapter_selection(monkeypatch):
+    async def handler(request):
+        raise httpx.ConnectError("private transport detail", request=request)
+
+    provider = make_provider(monkeypatch, handler)
+    assert await provider.health() is False
+
+    status = await provider.health_status()
+    assert status.provider_available is True
+    assert status.inference_service_available is False
+
+
+@pytest.mark.asyncio
 async def test_local_transport_failure_is_normalized(monkeypatch):
     async def handler(request):
         raise httpx.ConnectError("private transport detail", request=request)

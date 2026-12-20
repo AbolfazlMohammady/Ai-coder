@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import SessionLocal, get_session
 from app.models import Conversation, Message
-from app.providers.openai_compatible import OpenAICompatibleProvider
+from app.providers.registry import get_chat_provider
 from app.schemas import ConversationCreate, ConversationOut, MessageCreate, MessageOut
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
@@ -53,35 +53,33 @@ async def chat(
 
     session.add(Message(conversation_id=conversation_id, role="user", content=payload.content))
     await session.commit()
-
     result = await session.scalars(
         select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at)
     )
     history = [{"role": message.role, "content": message.content} for message in result.all()]
-    provider = OpenAICompatibleProvider()
+    provider = get_chat_provider()
 
     async def event_stream() -> AsyncIterator[str]:
         answer: list[str] = []
         try:
             async for token in provider.stream(history):
                 answer.append(token)
-                event = {"type": "delta", "content": token}
-                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-
+                yield f"data: {json.dumps({'type': 'delta', 'content': token}, ensure_ascii=False)}\n\n"
             async with SessionLocal() as write_session:
                 write_session.add(
-                    Message(
-                        conversation_id=conversation_id,
-                        role="assistant",
-                        content="".join(answer),
-                    )
+                    Message(conversation_id=conversation_id, role="assistant", content="".join(answer))
                 )
                 await write_session.commit()
             yield 'data: {"type":"done"}\n\n'
-        except Exception as exc:
-            detail = str(exc) if isinstance(exc, RuntimeError) else "The model provider request failed."
-            event = {"type": "error", "message": detail}
-            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        except Exception:
+            yield (
+                "data: "
+                + json.dumps(
+                    {"type": "error", "message": "The configured local model runtime request failed."},
+                    ensure_ascii=False,
+                )
+                + "\n\n"
+            )
 
     return StreamingResponse(
         event_stream(),

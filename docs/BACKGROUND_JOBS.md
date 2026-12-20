@@ -22,7 +22,7 @@ Same task + key + canonical payload returns the existing job; a different payloa
 
 `GET /api/v1/jobs/{id}` returns PostgreSQL status, attempts, timestamps, bounded result JSON and sanitized errors. Redis result retention is not used.
 
-Knowledge ingestion is submitted through `POST /api/v1/knowledge/sources` with `scope_type`, `scope_id`, `filename`, `media_type`, extracted `text`, `sha256` and `size_bytes`. The route stages text in `knowledge_sources.pending_text` and submits a payload containing only `source_id`, `scope_type` and `scope_id`. The caller receives both source and job IDs. This route is local-only until authenticated scope authorization is implemented; it does not accept binary files or arbitrary filesystem paths.
+Knowledge ingestion is submitted through `POST /api/v1/knowledge/sources` with `scope_type`, `scope_id`, `filename`, `media_type`, `sha256`, `size_bytes`, and exactly one of extracted `text` or base64 `content_base64`. The route stages text or original file bytes in `knowledge_sources.pending_text` / `pending_content` and submits a payload containing only `source_id`, `scope_type` and `scope_id`. For file bytes, the worker invokes the existing bounded extraction pipeline before chunking. The caller receives both source and job IDs. This route is local-only until authenticated scope authorization and production object storage/upload controls are implemented; it never accepts arbitrary filesystem paths.
 
 ## Celery policy
 

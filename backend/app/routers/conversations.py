@@ -22,7 +22,8 @@ router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 _PROVIDER_ERROR_RESPONSES: dict[str, tuple[str, str]] = {
     "inference_unavailable": (
         "inference_unavailable",
-        "The configured local model runtime is unavailable. Start the selected local inference service and check its health.",
+        "The configured local model runtime is unavailable. " 
+        "Start the selected local inference service and check its health.",
     ),
     "inference_timeout": (
         "inference_timeout",
@@ -30,11 +31,13 @@ _PROVIDER_ERROR_RESPONSES: dict[str, tuple[str, str]] = {
     ),
     "inference_protocol_error": (
         "inference_protocol_error",
-        "The local model runtime returned an invalid or incomplete response. Check runtime compatibility and logs.",
+        "The local model runtime returned an invalid or incomplete response. " 
+        "Check runtime compatibility and logs.",
     ),
     "configured_model_not_loaded": (
         "model_not_loaded",
-        "The inference service is reachable, but the configured model is not loaded. Load the configured model before retrying.",
+        "The inference service is reachable, but the configured model is not loaded. " 
+        "Load the configured model before retrying.",
     ),
     "model_not_loaded": (
         "model_not_loaded",
@@ -42,7 +45,8 @@ _PROVIDER_ERROR_RESPONSES: dict[str, tuple[str, str]] = {
     ),
     "model_missing": (
         "model_missing",
-        "The configured model artifact is missing. Supply a valid local model artifact and restart the selected runtime.",
+        "The configured model artifact is missing. Supply a valid local model artifact " 
+        "and restart the selected runtime.",
     ),
     "inference_rate_limited": (
         "inference_overloaded",
@@ -54,15 +58,18 @@ _PROVIDER_ERROR_RESPONSES: dict[str, tuple[str, str]] = {
     ),
     "inference_auth_failed": (
         "inference_configuration_error",
-        "The local inference runtime rejected its configured local credentials. Check the local runtime configuration.",
+        "The local inference runtime rejected its configured local credentials. " 
+        "Check the local runtime configuration.",
     ),
     "inference_endpoint_not_found": (
         "inference_configuration_error",
-        "The selected local inference runtime does not expose the required API endpoint. Check the backend/runtime configuration.",
+        "The selected local inference runtime does not expose the required API endpoint. " 
+        "Check the backend/runtime configuration.",
     ),
     "inference_upstream_error": (
         "inference_unavailable",
-        "The local model runtime reported an internal error. Check its local logs and retry when healthy.",
+        "The local model runtime reported an internal error. " 
+        "Check its local logs and retry when healthy.",
     ),
     "inference_endpoint_rejected": (
         "inference_configuration_error",
@@ -91,7 +98,10 @@ def _unexpected_error_event() -> str:
         {
             "type": "error",
             "code": "inference_error",
-            "message": "The local model request failed unexpectedly. Check the API and local runtime logs.",
+            "message": (
+                "The local model request failed unexpectedly. "
+                "Check the API and local runtime logs."
+            ),
         }
     )
 
@@ -101,7 +111,10 @@ def _persistence_error_event() -> str:
         {
             "type": "error",
             "code": "conversation_persistence_error",
-            "message": "The response was generated but could not be saved to conversation history. Check database readiness before retrying.",
+            "message": (
+                "The response was generated but could not be saved to conversation history. "
+                "Check database readiness before retrying."
+            ),
         }
     )
 
@@ -111,7 +124,11 @@ def _empty_response_error_event() -> str:
         {
             "type": "error",
             "code": "inference_empty_response",
-            "message": "The local model returned no user-visible text. Tool-call execution is not enabled; check the model/runtime response configuration.",
+            "message": (
+                "The local model returned no user-visible text. "
+                "Tool-call execution is not enabled; "
+                "check the model/runtime response configuration."
+            ),
         }
     )
 
@@ -123,7 +140,10 @@ async def list_conversations(session: AsyncSession = Depends(get_session)):
 
 
 @router.post("", response_model=ConversationOut, status_code=201)
-async def create_conversation(payload: ConversationCreate, session: AsyncSession = Depends(get_session)):
+async def create_conversation(
+    payload: ConversationCreate,
+    session: AsyncSession = Depends(get_session),
+):
     conversation = Conversation(title=payload.title)
     session.add(conversation)
     await session.commit()
@@ -137,7 +157,9 @@ async def list_messages(conversation_id: UUID, session: AsyncSession = Depends(g
     if conversation is None:
         raise HTTPException(404, "Conversation not found")
     result = await session.scalars(
-        select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at)
+        select(Message)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at)
     )
     return result.all()
 
@@ -156,7 +178,9 @@ async def chat(
     session.add(Message(conversation_id=conversation_id, role="user", content=payload.content))
     await session.commit()
     result = await session.scalars(
-        select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at)
+        select(Message)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at)
     )
     history = [{"role": message.role, "content": message.content} for message in result.all()]
     provider = get_chat_provider()
@@ -188,7 +212,11 @@ async def chat(
         try:
             async with SessionLocal() as write_session:
                 write_session.add(
-                    Message(conversation_id=conversation_id, role="assistant", content="".join(answer))
+                    Message(
+                        conversation_id=conversation_id,
+                        role="assistant",
+                        content="".join(answer),
+                    )
                 )
                 await write_session.commit()
         except Exception:

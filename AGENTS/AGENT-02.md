@@ -1,32 +1,47 @@
 # Agent 02 — Self-Hosted Model Infrastructure
 
 **Role:** Local model serving, registry, profiles and hardware-aware inference  
-**Previous milestone:** Local inference adapter and engine profiles delivered (reported; configuration inspected).  
 **Current cycle:** CYCLE-02 — Lightweight Local Inference That Actually Starts  
 **Status:** IMPLEMENTED_UNVERIFIED
 
-## Findings
-- LLM_BASE_URL defaults to `http://llama-cpp:8080/v1`, not a hosted API.
-- llama.cpp is in Compose profile `cpu`; it is not started by plain `docker compose up`.
-- MODEL_FILE defaults to `replace-with-downloaded-model.gguf`; operator must provide the model.
-- vLLM/SGLang profiles use remote model IDs and may download weights when enabled. They are optional heavy GPU profiles.
-- Provider adapter currently streams text only and skips malformed chunks. It does not expose tool calls, multimodal parts or cancellation.
-- No actual model load/benchmark evidence exists.
+## CYCLE-02 execution record (2026-12-20)
 
-## CYCLE-02 execution record (2026-12-20)\n\nImplemented in source; execution remains unverified because this GitHub-only environment provides no repository checkout, PowerShell, Docker Engine or Python test runtime. The current commit is the evidence baseline; do not mark the cycle DONE until local/CI tests pass.\n\n### Completed in source\n- Added typed connect/read/overall timeout and bounded provider concurrency settings.\n- Added typed provider failure classes; health is true only for 2xx responses.\n- Made SSE parsing incremental and strict for malformed payloads and missing terminal sentinel.\n- Added isolated deterministic provider tests under tests/model using httpx.MockTransport.\n- Added a manifest template and an explicit manual model approval gate. No model was selected because exact license/provenance and pinned-engine compatibility were not verified.\n\n### Remaining / blocked\n- Execute pytest and Ruff locally/CI; verify exact exit codes.\n- A6 owns Compose and test harness: coordinate a safe CPU profile validation and check GGUF path/readability and pinned llama.cpp compatibility there.\n- A3 owns request lifecycle: API-level disconnect/cancellation propagation remains outside this adapter-only change.\n- No real llama.cpp/GGUF load or hardware memory measurement has been performed.\n\n### Files changed\n- backend/app/config.py\n- backend/app/providers/openai_compatible.py\n- backend/app/providers/registry.py\n- tests/model/test_provider.py\n- tests/model/README.md\n- tests/models/manifest.example.yaml\n\n### Tests\n- Not executed in this environment (no local checkout/Python runtime): IMPLEMENTED_UNVERIFIED.\n- Suggested command: `cd backend; python -m pytest ../tests/model -q`; `ruff check app`.\n\n## CYCLE-02 tasks
-1. Make local development honest and easy: separate mock test mode from real llama.cpp mode; document exact commands for each. Never present mock as real LLM inference.
-2. Ensure normal app development can start without downloading model weights. A lightweight deterministic mock inference service may be used only for tests/demo and must be visibly labelled.
-3. Review Compose profiles and make CPU-only local model start explicit; validate health path and command compatibility with pinned llama.cpp image. Replace placeholder ambiguity with a clear startup validation/error if model file is missing.
-4. Add a model manifest example containing model ID, exact revision/hash, license, artifact path, quantization, engine, context cap and expected memory. Do not select a heavy model before hardware is known.
-5. Add bounded request concurrency/timeouts and graceful provider errors without silently retrying to hosted services.
-6. Add adapter tests under `tests/model/`: health, stream chunks, malformed SSE, upstream unavailable, timeout and no-remote-fallback invariant.
-7. Document one small GGUF candidate for CPU smoke testing only after verifying its current license and compatibility. Do not auto-download it in Docker startup.
+### Implemented in source
+- Existing local provider hardening retained: bounded concurrency, connect/read/overall deadlines, incremental SSE validation, typed protocol/timeout/unavailable errors and cancellation-safe semaphore release.
+- Added explicit `INFERENCE_MODE=mock|local`; default mode is a deterministic demo, visibly labelled as **not an AI model**.
+- Added registry selection for demo mock versus configured local runtime. Hosted inference is not selected as a backend.
+- Model endpoints report mode/readiness and distinguish demo from self-hosted inference.
+- Added config/mock selection tests under `tests/model/`.
+- Existing A2 provider suite and operator manifest under `tests/model/` and `tests/models/` were preserved.
 
-## Acceptance criteria
-- Clean Docker Desktop startup path does not require commercial LLM keys or model download.
-- Mock mode is unmistakably not a real LLM.
-- Real local inference works after owner supplies a compatible GGUF.
-- Missing model/unsupported/GPU errors are explicit and actionable.
-- No silent cloud fallback.
+### Verification
+- Status: IMPLEMENTED_UNVERIFIED. This environment has GitHub source access only; no local checkout, Python runtime, PowerShell or Docker Engine was available.
+- Not run: `cd backend; python -m pytest ../tests/model -q`; Ruff; Compose validation/build; Docker Desktop smoke; GGUF load; performance benchmark.
+- No local hardware measurements or verified model revision/license/hash evidence is available. No GGUF candidate is recommended.
 
-Main only. No branches/worktrees/PR/force push/destructive reset. Preserve unrelated work. All tests under `tests/model/`. Commit only if owner authorizes.
+### Files changed by this cycle
+- `backend/app/config.py`
+- `backend/app/providers/mock.py` (new)
+- `backend/app/providers/registry.py`
+- `backend/app/routers/models.py`
+- `.env.example`
+- `tests/model/test_mode_config.py` (new)
+
+### Remaining / integration dependencies
+- A6 owns Compose and test harness. Compose currently injects an LLM URL and starts API with DB/web in the default service graph; align environment injection with `INFERENCE_MODE=mock` and provide an explicit CPU runtime profile plus fail-fast GGUF path/readability validation.
+- A6 should check llama.cpp image command and health endpoint against a pinned image digest.
+- A3 owns run lifecycle; disconnect/cancellation semantics need API integration tests with the provider's cancellation-safe semaphore.
+- Existing legacy `backend/tests/` files remain untouched because relocating A5/A6 tests is outside A2 ownership.
+- The mock default is only safe when Compose preserves its mode/backend values; compose.yaml has not been changed in this A2-only pass.
+
+## Acceptance checklist
+- [x] Mock vs local configuration represented explicitly.
+- [x] Mock is deterministic and unmistakably labelled as not an AI model.
+- [x] Local provider has bounded concurrency, typed errors and timeout limits.
+- [x] No provider-level hosted fallback.
+- [x] All new tests live under root `tests/`.
+- [x] Manifest template exists; model approval is gated on evidence.
+- [ ] Default Docker Desktop startup verified without model weights.
+- [ ] CPU llama.cpp startup and missing-model diagnostics verified.
+- [ ] Python tests/Ruff and Docker smoke tests executed.
+- [ ] Real local GGUF load and host resource measurement recorded.

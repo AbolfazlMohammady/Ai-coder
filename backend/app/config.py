@@ -1,6 +1,8 @@
 from functools import lru_cache
+from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,12 +14,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://ai_coder:ai_coder@db:5432/ai_coder"
     cors_origins: str = "http://localhost:5173"
 
-    # OpenAI-compatible wire protocol to a self-hosted runtime, never an implicit cloud client.
+    inference_mode: Literal["mock", "local"] = "mock"
+    inference_backend: str = "mock"
     llm_base_url: str = "http://llama-cpp:8080/v1"
     llm_api_key: str = "local-inference"
     llm_model: str = "local-model"
-    inference_backend: str = "llama.cpp"
-
     llm_timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
     llm_connect_timeout_seconds: float = Field(default=5.0, gt=0, le=120)
     llm_read_timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
@@ -25,15 +26,28 @@ class Settings(BaseSettings):
     llm_max_tokens: int = Field(default=1024, ge=1, le=131072)
     llm_temperature: float = Field(default=0.7, ge=0, le=2)
 
+    @field_validator("llm_base_url")
+    @classmethod
+    def validate_local_url(cls, value: str) -> str:
+        parsed = urlparse(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("LLM_BASE_URL must be an absolute HTTP(S) URL.")
+        host = (parsed.hostname or "").lower()
+        hosted_hosts = {
+            "api.openai.com", "api.anthropic.com",
+            "generativelanguage.googleapis.com", "openrouter.ai",
+        }
+        if host in hosted_hosts:
+            raise ValueError("Hosted inference endpoints are not allowed. Configure a self-hosted endpoint.")
+        return value.rstrip("/")
+
     @model_validator(mode="after")
     def validate_inference_configuration(self) -> "Settings":
         backend = self.inference_backend.strip().lower()
-        hosted = {"openai", "anthropic", "gemini", "openrouter"}
-        if backend in hosted:
-            raise ValueError(
-                "Hosted inference backends are not supported. Configure a self-hosted "
-                "OpenAI-compatible runtime; no remote fallback is available."
-            )
+        if self.inference_mode == "mock" and backend not in {"mock", "deterministic-mock"}:
+            raise ValueError("INFERENCE_BACKEND must be 'mock' when INFERENCE_MODE=mock.")
+        if self.inference_mode == "local" and backend in {"mock", "deterministic-mock"}:
+            raise ValueError("Select a real local backend when INFERENCE_MODE=local.")
         return self
 
     @property

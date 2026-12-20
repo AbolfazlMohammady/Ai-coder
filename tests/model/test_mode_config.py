@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import asyncio
+import pytest
+from pydantic import ValidationError
+
+from app.config import Settings
+from app.providers.mock import DeterministicMockProvider
+
+
+def test_default_config_is_explicit_demo_mock():
+    config = Settings(_env_file=None)
+    assert config.inference_mode == "mock"
+    assert config.inference_backend == "mock"
+    assert config.llm_max_concurrency == 2
+
+
+def test_local_mode_rejects_mock_backend():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, inference_mode="local", inference_backend="mock")
+
+
+def test_mock_mode_rejects_local_backend():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, inference_mode="mock", inference_backend="llama.cpp")
+
+
+@pytest.mark.asyncio
+async def test_mock_output_is_deterministic_and_labelled():
+    provider = DeterministicMockProvider()
+    messages = [{"role": "user", "content": "sample"}]
+    one = "".join([chunk async for chunk in provider.stream(messages)])
+    two = "".join([chunk async for chunk in provider.stream(messages)])
+    assert one == two
+    assert "DEMO MOCK" in one
+    assert "NOT AN AI MODEL" in one
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://api.openai.com/v1", "https://api.anthropic.com/v1",
+     "https://generativelanguage.googleapis.com/v1", "https://openrouter.ai/api/v1"],
+)
+def test_known_hosted_urls_are_rejected(url):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, inference_mode="local", inference_backend="openai-compatible", llm_base_url=url)

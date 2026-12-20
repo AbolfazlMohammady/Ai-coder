@@ -20,9 +20,12 @@ function Invoke-Git {
 function Invoke-Compose {
     param([string[]]$Arguments)
     $allArguments = $script:composeFiles + $Arguments
-    & docker compose @allArguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Docker Compose failed (exit $LASTEXITCODE): docker compose $($script:composeFiles -join ' ') $($Arguments -join ' ')"
+    # Merge native stderr into the output stream so benign Docker CLI warnings do not
+    # become terminating PowerShell errors when $ErrorActionPreference is Stop.
+    & docker compose @allArguments 2>&1 | ForEach-Object { Write-Host $_ }
+    $composeExitCode = $LASTEXITCODE
+    if ($composeExitCode -ne 0) {
+        throw "Docker Compose failed (exit $composeExitCode): docker compose $($script:composeFiles -join ' ') $($Arguments -join ' ')"
     }
 }
 

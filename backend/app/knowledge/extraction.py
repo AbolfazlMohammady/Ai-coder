@@ -124,7 +124,7 @@ def extract_file(
     vision_adapter: VisionAdapter | None = None,
 ) -> TextDocument:
     """Extract text; content is never executed and image bytes need a VLM adapter."""
-    safe_name = PurePath(filename.replace("\\\\", "/")).name
+    safe_name = PurePath(filename.replace("\\", "/")).name
     if not safe_name or safe_name in {".", ".."}:
         raise FileProcessingError("A valid filename is required")
     if not data:
@@ -174,7 +174,7 @@ async def extract_image_with_vision(
     vision_adapter: VisionAdapter,
     prompt: str = "Describe the image accurately for retrieval. Distinguish visible facts from uncertainty.",
 ) -> TextDocument:
-    safe_name = PurePath(filename.replace("\\\\", "/")).name
+    safe_name = PurePath(filename.replace("\\", "/")).name
     normalized = media_type.split(";")[0].strip().lower()
     if not safe_name or not data or len(data) > MAX_UPLOAD_BYTES:
         raise FileProcessingError("Invalid image upload")
